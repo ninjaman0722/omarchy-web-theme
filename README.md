@@ -65,6 +65,8 @@ None to install. The service uses `sh` and coreutils (`cp`, `cmp`, `mv`, `ln`, `
 
 ## Development
 
+`extension/` isn't loadable as it is: its manifest is kept as `browser-manifest.json`, because the plugin marketplace allows only one `manifest.json` per repository (Omarchy's). `sync-extension.sh` installs it as `manifest.json`.
+
 The tests load a copy of the extension in headless Chromium with a fixed Nord palette, so they don't touch your live one:
 
 ```bash
