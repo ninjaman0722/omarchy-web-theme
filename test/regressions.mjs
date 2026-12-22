@@ -48,6 +48,13 @@ const pages = {
   oklch: `<body style="background:#fff;color:#111"><div id=og style="height:50px;background:linear-gradient(in oklab, oklch(0.95 0.05 240), oklch(0.8 0.15 240))">g</div></body>`,
   spec: `<style>my-box.dark{display:block;background:#fff !important;color:#000 !important}</style><body style="background:#f0f0f0;color:#111"><my-box class=dark id=mb>box</my-box></body>`,
   vars: `<style>:root{--accent:#0969da} .btn{background:var(--accent);color:#fff;padding:8px;display:inline-block}</style><body style="background:#fff;color:#111"><span class=btn id=vb>btn</span></body>`,
+  editor: `<body style="background:#fff;color:#111"><div id=ed contenteditable style="padding:20px"><p>Hello <b>bold</b></p></div></body>`,
+  nested: `<body style="background:#fff;color:#111"><div id=nd style="padding:20px"><p id=np>Hello <b id=nb>bold</b></p></div><p id=naway style="margin-top:300px">x</p></body>`,
+  grad: `<body style="background:#fff;color:#111"><div id=gb style="background-image:linear-gradient(90deg,#1a73e8,#6a3de8);color:#fff;padding:10px">Gradient button</div></body>`,
+  hero: `<body style="background:#fff;color:#111"><div id=hh style="background-image:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22%3E%3Crect width=%2210%22 height=%2210%22 fill=%22%23123%22/%3E%3C/svg%3E');padding:60px"><h1 id=ht style="color:#fff">Hero</h1></div><div id=tex style="background-image:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22/%3E');padding:10px"><p id=texp>dark text on a light texture</p></div></body>`,
+  trans: `<style>body{background:#fff;color:#111}p,a,.card{transition:all .3s}.card{background:#f6f8fa;padding:10px}</style><body><p id=tp style="color:#111">strong text</p><div class=card id=tc style="color:#111">card</div></body>`,
+  toggle: `<style>input:checked + .s{background:#1a73e8}.s{display:inline-block;width:60px;height:30px;background:#ccc}</style><body style="background:#fff;color:#111"><label><input type=checkbox id=ti><span class=s id=ts></span></label></body>`,
+  latecss: `<body style="background:#fff;color:#111"><div class=card id=lc>card text</div></body>`,
   stylemut: `<body style="background:#fff">${'<div>x</div>'.repeat(3000)}</body>`,
   yt: `<body style="background:#0f0f0f;color:#f1f1f1">
     <div id=ambient style="background:rgb(10,25,54);padding:10px">ambient-tinted description</div>
@@ -212,6 +219,58 @@ await page.ev(`document.documentElement.style.setProperty('--accent', '#cf222e')
 await sleep(500);
 const vb = await cs('#vb', 'backgroundColor');
 check('color variable on <html> recolors', vb === 'rgb(191, 97, 106)', vb);
+
+// --- round-3 audit (Opus 5.6) ---
+// Nothing is written into what the user types, and the editor box is themed.
+await go('editor');
+const edHtml = await page.ev(`document.getElementById('ed').innerHTML`);
+const edColor = await cs('#ed b', 'color');
+check('editor content left untouched', edHtml === '<p>Hello <b>bold</b></p>' && edColor === 'rgb(216, 222, 233)', `${edHtml} / ${edColor}`);
+
+// Nested inherited text keeps its color after a hover passes over it.
+await go('nested');
+const [nx, ny] = await centerOf(`document.getElementById('np')`);
+const [ax, ay] = await centerOf(`document.getElementById('naway')`);
+await moveTo(nx, ny); await moveTo(ax, ay);
+await page.ev(`document.body.insertAdjacentHTML('beforeend', '<div><p id=n2>late <b id=n3>x</b></p></div>')`);
+await sleep(300);
+const nested = [await cs('#np', 'color'), await cs('#nb', 'color'), await cs('#n2', 'color'), await cs('#n3', 'color')];
+check('nested text stays strong after hover and inserts', nested.every((c) => c === 'rgb(216, 222, 233)'), nested.join(' / '));
+
+// Text on a gradient is judged against the gradient.
+await go('grad');
+const gi = await cs('#gb', 'backgroundImage'), gt = await cs('#gb', 'color');
+const gStop = gi.match(/rgb\([^)]*\)/)[0];
+check('text on a gradient stays readable', ctr(gStop, gt) >= 3, `${gt} on ${gStop} = ${ctr(gStop, gt).toFixed(2)}:1`);
+
+// Text on a picture keeps the site's readable color; text on a light texture is still themed.
+await go('hero');
+const ht = await cs('#ht', 'color'), tx = await cs('#texp', 'color');
+check('text on a photo keeps its color, texture text themed', ht === 'rgb(255, 255, 255)' && tx === 'rgb(216, 222, 233)', `hero=${ht} texture=${tx}`);
+
+// Transitions don't leak into what a later pass reads.
+await go('trans', 2500);
+await page.ev(`document.body.setAttribute('data-x', '1')`);
+await sleep(1500);
+const tr = [await cs('#tp', 'color'), await cs('#tc', 'backgroundColor')];
+check('transitions do not corrupt a repeat pass', tr[0] === 'rgb(216, 222, 233)' && tr[1] === 'rgb(59, 66, 82)', tr.join(' / '));
+
+// Toggle switches follow :checked.
+await go('toggle');
+const t0 = await cs('#ts', 'backgroundColor');
+const [tx0, ty0] = await centerOf(`document.getElementById('ts')`);
+await moveTo(tx0, ty0);
+for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: tx0, y: ty0, button: 'left', clickCount: 1 });
+await sleep(400);
+const t1 = await cs('#ts', 'backgroundColor');
+check('toggle switch changes when clicked', t0 !== t1 && t1 === 'rgb(129, 161, 193)', `${t0} -> ${t1}`);
+
+// A stylesheet added later is themed.
+await go('latecss');
+await page.ev(`document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.card{background:#fffbe6;padding:20px}' }))`);
+await sleep(800);
+const lb = await cs('#lc', 'backgroundColor'), lt = await cs('#lc', 'color');
+check('late stylesheet is themed', ctr(lb, lt) >= 4.5, `${lt} on ${lb} = ${ctr(lb, lt).toFixed(2)}:1`);
 
 page.ws.close(); server.close(); browser.kill();
 console.log(failed ? `${failed} FAILED` : 'all passed');

@@ -182,12 +182,20 @@
     return d < 20 ? P.selection : P.muted;
   }
 
+  const COLOR_TOKEN = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g;
+  // See-through stops are glows/shades, not accents (same rule as backgrounds).
+  const mapStop = (c) => mapBg(c, c.a < TRANSLUCENT);
   const mapGradient = (str) =>
-    str.replace(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g, (tok) => {
+    str.replace(COLOR_TOKEN, (tok) => {
       const c = parse(tok);
-      // See-through stops are glows/shades, not accents (same rule as backgrounds).
-      return c ? css(mapBg(c, c.a < TRANSLUCENT), c.a) : tok;
+      return c ? css(mapStop(c), c.a) : tok;
     });
+
+  function average(cs) {
+    const n = cs.length;
+    const sum = (k) => Math.round(cs.reduce((s, c) => s + c[k], 0) / n);
+    return { r: sum('r'), g: sum('g'), b: sum('b'), a: 1 };
+  }
 
   // ---------- applying ----------
 
@@ -200,25 +208,30 @@
 
   // Inherited colors. When only part of the page is redone, an element
   // whose text color is inherited reads the color WE gave its parent, not
-  // the site's. Remember what we wrote and what the site's value was, per
-  // element, so a child can see through its parent's override.
-  const written = new WeakMap(); // el -> {prop: css we wrote}
+  // the site's. So for each element, remember the value it currently hands
+  // down to its children (`shown`: our override once written, the plain
+  // computed value while it's being redone) and the site's own value, so a
+  // child can see through any number of overridden ancestors.
+  const shown = new WeakMap(); // el -> {prop: value its children inherit right now}
   const siteVals = new WeakMap(); // el -> {prop: site's own computed value}
 
   function siteValue(el, prop, computed) {
     const p = up(el);
-    if (p && written.get(p)?.[prop] === computed) return siteVals.get(p)?.[prop] ?? computed;
+    if (p && shown.get(p)?.[prop] === computed) return siteVals.get(p)?.[prop] ?? computed;
     return computed;
   }
 
-  function noteSite(el, prop, value) {
+  // Called while planning, before anything is written for this pass.
+  function noteSite(el, prop, site, computed) {
     let v = siteVals.get(el);
     if (!v) siteVals.set(el, (v = {}));
-    v[prop] = value;
+    v[prop] = site;
+    let s = shown.get(el);
+    if (!s) shown.set(el, (s = {}));
+    s[prop] = computed;
   }
 
   function clear(el) {
-    written.delete(el);
     // Sheet-styled elements: dropping the marker attribute reveals the site's
     // own colors for just this element. (Toggling the whole generated sheet
     // instead restyles every element on the page, twice per pass.)
@@ -330,7 +343,7 @@
       if (SVG_SHAPES.has(el.localName)) {
         for (const prop of ['fill', 'stroke']) {
           const site = siteValue(el, prop, cs[prop]);
-          noteSite(el, prop, site);
+          noteSite(el, prop, site, cs[prop]);
           const c = parse(site);
           if (!c) continue;
           // Colored icon parts (logos, status dots) keep their hue; the
@@ -358,13 +371,27 @@
     }
     if (cs.backgroundImage.includes('gradient')) {
       writes.push(['background-image', mapGradient(cs.backgroundImage)]);
+      // Text sits on the gradient, so judge it against the gradient's
+      // average color (white on a blue-purple button), not the page.
+      const stops = [...cs.backgroundImage.matchAll(COLOR_TOKEN)].map((m) => parse(m[0])).filter(Boolean);
+      if (stops.length) {
+        eff = {
+          orig: average(stops.map((c) => over(c, eff.orig))),
+          mapped: average(stops.map((c) => over({ ...mapStop(c), a: c.a }, eff.mapped))),
+        };
+      }
+    } else if (cs.backgroundImage.includes('url(')) {
+      // A photo or picture behind text: it isn't recolored, so text the site
+      // made readable against the picture (white on a dark hero) has to keep
+      // its own color. Marked here, decided per element below.
+      eff = { ...eff, image: true };
     }
     effBg.set(el, eff);
 
     // ::before / ::after can't take inline styles; they get generated rules,
     // which can't reach into shadow roots, so skip elements in those.
     const siteColor = siteValue(el, 'color', cs.color);
-    noteSite(el, 'color', siteColor);
+    noteSite(el, 'color', siteColor, cs.color);
     const pseudo = [];
     if (el.getRootNode() === document) {
       for (const ps of ['::before', '::after']) {
@@ -396,7 +423,11 @@
     }
 
     const fg = parse(siteColor);
-    if (fg) writes.push(['color', css(stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), 1)]);
+    // On a picture, text the site made unreadable against the solid colors
+    // underneath must be readable against the picture itself: keep it.
+    const onPicture = fg && eff.image && contrast(over(fg, eff.orig), eff.orig) < 3;
+    if (onPicture) writes.push(['color', siteColor]);
+    else if (fg) writes.push(['color', css(stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), 1)]);
 
     for (const prop of BORDERS) {
       if (cs[prop.replace('-color', '-width')] === '0px') continue;
@@ -463,12 +494,18 @@
   }
 
   // Elements under root (including open shadow roots), parents first.
+  // Inside a rich-text editor only the editor itself is styled; its text
+  // inherits from it. Styles written on the content would be saved with the
+  // user's document (mail, posts, wiki pages), and editors like ProseMirror
+  // redraw nodes whose attributes change, which we'd restyle, forever.
+  const inEditor = (n) => n.isContentEditable && up(n)?.isContentEditable;
+
   function collect(root, els, seen) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     for (let n = root.nodeType === 1 ? root : walker.nextNode(); n; n = walker.nextNode()) {
       if (seen.has(n)) continue;
       seen.add(n);
-      if (n.style?.setProperty) els.push(n); // some XML-namespace elements have no style
+      if (n.style?.setProperty && !inEditor(n)) els.push(n); // some XML-namespace elements have no style
       if (n.shadowRoot) {
         watchRoot(n.shadowRoot);
         collect(n.shadowRoot, els, seen);
@@ -477,25 +514,29 @@
   }
 
   // roots: redo whole subtrees. singles: redo just those elements.
-  // still: pause transitions while swapping, so hover changes don't fade
-  //        between the site's raw color and the themed one.
+  // still: this is a hover/focus change (state colors are compared to rest).
   // full: the whole page, re-detecting the page's base color first.
+  // Transitions are paused during every pass: clearing our color would
+  // otherwise start the site's own transition, and the color read back
+  // would be a step of that animation instead of the site's real color.
   function processRoots(roots, { singles = [], still = false, full = false } = {}) {
     const els = [];
     const seen = new Set();
     for (const r of roots) if (r.isConnected) collect(r, els, seen);
     for (const s of singles) {
-      if (s.isConnected && !seen.has(s) && s.style?.setProperty) {
+      if (s.isConnected && !seen.has(s) && s.style?.setProperty && !inEditor(s)) {
         seen.add(s);
         els.push(s);
       }
     }
-    const transitions = still ? els.map((el) => {
+    const transitions = els.map((el) => {
       if (viaSheet(el)) return null;
+      // Only elements that animate need it (one inline write each).
+      if (!/[1-9]/.test(getComputedStyle(el).transitionDuration)) return null;
       const prev = [el.style.getPropertyValue('transition'), el.style.getPropertyPriority('transition')];
       el.style.setProperty('transition', 'none', 'important');
       return prev;
-    }) : null;
+    });
     els.forEach(clear);
     // Read the site's own colors: our early cover must be off while reading.
     if (earlySheet) earlySheet.disabled = true;
@@ -513,9 +554,9 @@
     for (const el of els) plan(el, out);
     stateMode = false;
     for (const [el, writes, pseudo] of out) {
-      const w = {};
-      for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke') w[p] = v;
-      written.set(el, w);
+      const s = shown.get(el) || {};
+      for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke') s[p] = v;
+      shown.set(el, s);
       if (viaSheet(el)) {
         writeRules(el, writes, pseudo);
         continue;
@@ -532,10 +573,10 @@
       earlySheet = null;
     }
     flushPseudo();
-    if (still) {
+    if (transitions.some(Boolean)) {
       void document.documentElement.offsetWidth; // settle styles before transitions return
       els.forEach((el, i) => {
-        if (!transitions[i]) return; // styled via the sheet, never touched
+        if (!transitions[i]) return;
         const [v, prio] = transitions[i];
         if (v) el.style.setProperty('transition', v, prio);
         else el.style.removeProperty('transition');
@@ -608,11 +649,19 @@
     if (el) stateRoot(el);
   }
 
+  // Checking a box or picking a radio changes :checked styles (toggle
+  // switches) without any attribute changing. Redo around the control.
+  const onChange = (e) => {
+    const t = e.composedPath()[0];
+    if (t?.nodeType === 1) stateRoot(up(t) || t);
+  };
+
   function watchStates() {
     document.addEventListener('mouseover', onPointer, { capture: true, passive: true });
     document.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('focusout', onFocus, true);
+    document.addEventListener('change', onChange, true);
   }
 
   // ---------- base color ----------
@@ -714,6 +763,7 @@
     if (root instanceof ShadowRoot) {
       root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
+      root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
     }
   }
 
@@ -755,10 +805,29 @@
   }
 
   function watch() {
+    let cssTimer = 0;
+    const cssChanged = () => {
+      clearTimeout(cssTimer);
+      cssTimer = setTimeout(() => schedule(null, 'full'), 500);
+    };
     observer = new MutationObserver((records) => {
       for (const r of records) {
         if (r.type === 'childList') {
-          for (const n of r.addedNodes) if (n.nodeType === 1) schedule(n);
+          // New CSS (a lazy-loaded stylesheet, CSS-in-JS adding rules) can
+          // recolor anything already on the page. Sites load these in bursts
+          // while scrolling, so wait for a quiet moment and redo once.
+          if (r.target.localName === 'style') {
+            if (r.target !== pseudoStyle) cssChanged();
+            continue;
+          }
+          for (const n of r.addedNodes) {
+            if (n.nodeType !== 1) continue;
+            if (n.localName === 'style') {
+              if (n !== pseudoStyle && n.sheet !== earlySheet) cssChanged();
+            } else if (n.localName === 'link' && /\bstylesheet\b/i.test(n.rel)) {
+              n.addEventListener('load', cssChanged, { once: true });
+            } else schedule(n);
+          }
           continue;
         }
         const t = r.target;
@@ -817,9 +886,25 @@
     else start();
     // Late stylesheets and fonts can change colors after DOMContentLoaded.
     window.addEventListener('load', () => schedule(null, 'full'), { once: true });
+    // Print the site as it is: themed colors print as pale grey on white
+    // (browsers drop backgrounds when printing).
+    window.addEventListener('beforeprint', () => {
+      const els = [];
+      collect(document.documentElement, els, new Set());
+      els.forEach(clear);
+      observer?.takeRecords();
+    });
+    window.addEventListener('afterprint', fullPass);
     // Pick up an Omarchy theme switch when the tab is looked at again.
     const refresh = () => {
       if (document.hidden) return;
+      // After the extension is reloaded or updated, this old copy of the
+      // script can no longer reach it; the tab picks up the new one on reload.
+      if (!chrome.runtime?.id) {
+        document.removeEventListener('visibilitychange', refresh);
+        window.removeEventListener('focus', refresh);
+        return;
+      }
       chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (r) => {
         if (chrome.runtime.lastError || !r || !r.enabled || r.toml === lastToml) return;
         const next = buildPalette(r.toml);

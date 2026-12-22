@@ -6,33 +6,35 @@ import Quickshell.Io
 // it at the current Omarchy theme.
 //
 // A browser extension can only read files inside its own folder, so the
-// extension's colors.toml is a symlink to the live theme palette
-// (~/.local/state/omarchy/current/theme/colors.toml); theme switches reach it
-// with nothing to copy. That symlink can't live in this plugin folder (Omarchy
-// refuses symlinks there, and reloads a plugin whenever a file in its folder
-// changes), so on each shell start the extension is copied to
-// ~/.local/share/omarchy-web-theme/extension, which also picks up plugin
-// updates.
+// extension's colors.toml is a symlink to the live theme palette; theme
+// switches reach it with nothing to copy. That symlink can't live in this
+// plugin folder (Omarchy refuses symlinks there, and reloads a plugin whenever
+// a file in its folder changes), so on each shell start sync-extension.sh
+// copies the extension to ~/.local/share/omarchy-web-theme/extension, which
+// also picks up plugin updates.
+//
+// Fixed paths, not XDG variables: Omarchy itself always keeps the current
+// theme under ~/.local/state, and the README tells users where to find the
+// extension.
 Scope {
   id: root
 
   readonly property string home: Quickshell.env("HOME")
-  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (home + "/.local/state")
-  readonly property string dataHome: Quickshell.env("XDG_DATA_HOME") || (home + "/.local/share")
-  readonly property string palette: stateHome + "/omarchy/current/theme/colors.toml"
-  readonly property string source: decodeURIComponent(Qt.resolvedUrl("extension").toString().replace(/^file:\/\//, ""))
-  readonly property string target: dataHome + "/omarchy-web-theme/extension"
+  function localPath(name) {
+    return decodeURIComponent(Qt.resolvedUrl(name).toString().replace(/^file:\/\//, ""))
+  }
 
-  // Paths are passed as arguments, never spliced into the script.
+  // Paths are passed as arguments, never spliced into a script.
   Process {
-    id: install
-    command: ["sh", "-c",
-      "mkdir -p -- \"$2\" && cp -f -- \"$1\"/*.js \"$1\"/*.json \"$2\"/ && ln -sfn -- \"$3\" \"$2/colors.toml\"",
-      "sh", root.source, root.target, root.palette]
+    id: sync
+    command: ["sh", root.localPath("sync-extension.sh"),
+      root.localPath("extension"),
+      root.home + "/.local/share/omarchy-web-theme/extension",
+      root.home + "/.local/state/omarchy/current/theme/colors.toml"]
     onExited: function(exitCode) {
-      if (exitCode !== 0) console.warn("web-theme: could not install the extension into " + root.target)
+      if (exitCode !== 0) console.warn("web-theme: could not copy the extension to ~/.local/share/omarchy-web-theme/extension")
     }
   }
 
-  Component.onCompleted: install.running = true
+  Component.onCompleted: sync.running = true
 }
