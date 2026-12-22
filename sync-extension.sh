@@ -8,8 +8,8 @@
 # installed as manifest.json.
 #
 # Only changed files are replaced, each through a temp file and a rename, so a
-# browser starting at the same time never reads a half-written file. Scripts a
-# newer version no longer ships are removed.
+# browser starting at the same time never reads a half-written file. Anything
+# else in the target (files an older version shipped) is removed.
 src=$1 dst=$2 palette=$3
 mkdir -p -- "$dst" || exit 1
 install_file() { # source file, name in the target
@@ -21,8 +21,11 @@ for f in "$src"/*.js; do
   [ -f "$f" ] || continue
   install_file "$f" "${f##*/}" || exit 1
 done
-for f in "$dst"/*.js; do
-  [ -f "$f" ] && [ ! -e "$src/${f##*/}" ] && rm -f -- "$f"
+for f in "$dst"/*; do
+  n=${f##*/}
+  case $n in manifest.json|colors.toml) continue ;; esac
+  case $n in *.js) [ -e "$src/$n" ] && continue ;; esac
+  [ -f "$f" ] && [ ! -L "$f" ] && rm -f -- "$f"
 done
 [ "$(readlink -- "$dst/colors.toml")" = "$palette" ] || ln -sfn -- "$palette" "$dst/colors.toml"
 exit 0
