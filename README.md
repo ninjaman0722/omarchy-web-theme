@@ -2,7 +2,7 @@
 
 Repaints every website with your current Omarchy theme, and follows you when you switch themes.
 
-![GitHub as it ships (left) and with the Nord theme (right)](preview.png)
+![A Wikipedia article as it ships, and with the Nord, Flexoki Light and Gruvbox themes](preview.png)
 
 It has two parts:
 
