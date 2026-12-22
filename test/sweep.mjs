@@ -47,9 +47,9 @@ async function run(withExt, port) {
     await sleep(1500);
     const m1 = Object.fromEntries((await send('Performance.getMetrics')).result.metrics.map((x) => [x.name, x.value]));
     const info = await ev(`JSON.stringify({ els: document.querySelectorAll('*').length, owt: new Set([...document.querySelectorAll('[data-owt]')].map(e => e.getAttribute('data-owt'))).size,
-      custom: [...document.querySelectorAll('*')].filter(e => e.localName.includes('-')).length, bg: getComputedStyle(document.documentElement).backgroundColor,
+      custom: [...document.querySelectorAll('*')].filter(e => e.localName.includes('-')).length, bg: [document.body, document.documentElement].map(e => e && getComputedStyle(e).backgroundColor).find(b => b === 'rgb(46, 52, 64)') || getComputedStyle(document.documentElement).backgroundColor, sheets: document.styleSheets.length, locked: [...document.styleSheets].filter(s => { try { s.cssRules; return false } catch { return true } }).length, inv: [...document.images].filter(i => i.style.filter === 'invert(1)').length,
       textLen: document.body ? document.body.innerText.length : 0 })`);
-    out[url] = { errors: [...new Set(errors)], scrollScriptMs: Math.round((m1.ScriptDuration - m0.ScriptDuration) * 1000), scrollStyleMs: Math.round((m1.RecalcStyleDuration - m0.RecalcStyleDuration) * 1000), ...JSON.parse(info || '{}') };
+    out[url] = { loadMs: Math.round((m0.ScriptDuration + m0.RecalcStyleDuration + m0.LayoutDuration) * 1000), errors: [...new Set(errors)], scrollScriptMs: Math.round((m1.ScriptDuration - m0.ScriptDuration) * 1000), scrollStyleMs: Math.round((m1.RecalcStyleDuration - m0.RecalcStyleDuration) * 1000), ...JSON.parse(info || '{}') };
   }
   ws.close();
   try { process.kill(-browser.pid, 'SIGKILL'); } catch {}
@@ -61,7 +61,7 @@ for (const url of SITES) {
   const a = off[url], b = on[url];
   const newErrors = b.errors.filter((e) => !a.errors.includes(e));
   const textDrop = a.textLen ? Math.round((1 - b.textLen / a.textLen) * 100) : 0;
-  console.log(`${url.replace(/^https:\/\/(www\.)?/, '').slice(0, 38).padEnd(38)} els ${String(b.els).padStart(5)} custom ${String(b.custom).padStart(4)} rules ${String(b.owt).padStart(4)} | scroll style ${String(a.scrollStyleMs).padStart(4)}→${String(b.scrollStyleMs).padStart(4)}ms script ${String(a.scrollScriptMs).padStart(4)}→${String(b.scrollScriptMs).padStart(4)}ms | text ${textDrop > 20 ? 'DROP ' + textDrop + '%' : 'ok'} | themed ${b.bg === 'rgb(46, 52, 64)' ? 'yes' : 'NO ' + b.bg}`);
+  console.log(`${url.replace(/^https:\/\/(www\.)?/, '').slice(0, 38).padEnd(38)} els ${String(b.els).padStart(5)} custom ${String(b.custom).padStart(4)} rules ${String(b.owt).padStart(4)} | load ${String(a.loadMs).padStart(5)}→${String(b.loadMs).padStart(5)}ms | scroll style ${String(a.scrollStyleMs).padStart(4)}→${String(b.scrollStyleMs).padStart(4)}ms script ${String(a.scrollScriptMs).padStart(4)}→${String(b.scrollScriptMs).padStart(4)}ms | text ${textDrop > 20 ? 'DROP ' + textDrop + '%' : 'ok'} | sheets ${b.sheets} unreadable ${b.locked} inverted ${b.inv} | themed ${b.bg === 'rgb(46, 52, 64)' ? 'yes' : 'NO ' + b.bg}`);
   for (const e of newErrors) console.log('     NEW ERROR with extension:', e);
 }
 process.exit(0);

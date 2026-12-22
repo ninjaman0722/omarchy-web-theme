@@ -44,19 +44,20 @@ Nothing else is written.
 
 ## Permissions and privacy
 
-- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for) and `activeTab` (for the toolbar button).
+- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner) and `activeTab` (for the toolbar button).
 - It makes no network requests and collects nothing. The palette is read from a file in its own folder.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), plus a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`. It does nothing after that.
 
 ## Known limits
 
-- Images, video, canvas, logos and the browser's own tooltips keep their colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
-- Colors shown only while the mouse is held down aren't adjusted. Hovering a container with more than 400 elements inside only redoes the container itself.
-- Closed shadow DOM, and `::before`/`::after` inside shadow DOM, are left alone.
-- Inside rich-text editors (mail compose, comment boxes, wikis) only the editor box is themed, so nothing is ever saved into what you write. Text the site colors explicitly inside an editor keeps its color.
-- Printing uses the site's own colors.
+- Photos, video, canvas and the browser's own tooltips keep their colors. Small single-color logos that would vanish into the background are inverted, but only when the site serves them itself; images from another domain can't be read. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
+- Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
+- Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
+- Printing uses the site's own colors, and copied text takes the site's colors along, not the theme's.
 - Colors a site changes by script without touching the page's elements (CSS rules inserted directly, a checkbox unchecked by code) show once you move the mouse over them.
-- Heavy sites can flash their original colors briefly while loading.
+- When one element's state recolors a different one (`.on ~ .panel`), it's missed if the site loads that CSS from another domain.
+- The first page after starting the browser can flash briefly.
+- Theming happens while the page loads, which costs processor time on very large pages (YouTube, Amazon).
 - If a site looks wrong, turn the theme off for that site with the toolbar button.
 
 ## Dependencies
@@ -72,7 +73,8 @@ The tests load a copy of the extension in headless Chromium with a fixed Nord pa
 ```bash
 node test/smoke.mjs        # pages get repainted, and a palette swap is picked up
 node test/regressions.mjs  # one check per bug fixed so far; all should PASS
-node test/sweep.mjs        # 20 large sites, extension off vs on: page errors and scroll cost (~5 min, needs network)
+node test/flash.mjs        # how long a page shows its own colors while loading
+node test/sweep.mjs        # 20 large sites, extension off vs on: page errors, load and scroll cost (~5 min, needs network)
 omarchy plugin validate .
 ```
 

@@ -23,7 +23,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.tab && sender.frameId === 0) {
       chrome.action.setBadgeText({ tabId: sender.tab.id, text: enabled ? '' : 'off' });
     }
-    reply({ toml: await readPalette(), enabled });
+    const toml = await readPalette();
+    reply({ toml, enabled });
+    if (toml && toml !== (await chrome.storage.local.get('toml')).toml) chrome.storage.local.set({ toml });
   })();
   return true; // async reply
 });

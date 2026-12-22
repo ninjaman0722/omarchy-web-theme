@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Omarchy Web Theme",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Repaints websites with the current Omarchy theme palette.",
   "permissions": ["storage", "activeTab"],
   "background": { "service_worker": "background.js" },
@@ -11,7 +11,8 @@
       "matches": ["<all_urls>"],
       "js": ["content.js"],
       "run_at": "document_start",
-      "all_frames": true
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ]
 }
