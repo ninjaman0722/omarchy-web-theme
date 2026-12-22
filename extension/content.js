@@ -1,0 +1,842 @@
+// Omarchy Web Theme: content script.
+//
+// For every element it reads the computed colors, works out each color's role
+// (page background, raised surface, body text, dim text, accent, border) and
+// swaps it for the matching color of the Omarchy palette, applied as inline
+// !important styles. Reads and writes happen in separate passes so the page
+// is only restyled once per batch.
+
+(() => {
+  if (window.__omarchyWebTheme) return;
+  window.__omarchyWebTheme = true;
+
+  // ---------- color math ----------
+
+  const parseCache = new Map();
+  let canvasCtx = null;
+
+  function parse(str) {
+    if (!str || str === 'transparent' || str === 'none' || str.startsWith('url(')) return null;
+    let c = parseCache.get(str);
+    if (c !== undefined) return c;
+    const m = str.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/);
+    if (m) {
+      let a = m[4] === undefined ? 1 : parseFloat(m[4]);
+      if (m[5]) a /= 100;
+      c = { r: +m[1], g: +m[2], b: +m[3], a };
+    } else {
+      // oklch(), lab(), color(...) and friends: let the canvas convert them.
+      // Start transparent so anything the canvas can't parse comes out as "no color".
+      canvasCtx ||= Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+        .getContext('2d', { willReadFrequently: true });
+      canvasCtx.clearRect(0, 0, 1, 1);
+      canvasCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+      canvasCtx.fillStyle = str;
+      canvasCtx.fillRect(0, 0, 1, 1);
+      const d = canvasCtx.getImageData(0, 0, 1, 1).data;
+      c = { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
+    }
+    if (c.a === 0) c = null;
+    parseCache.set(str, c);
+    return c;
+  }
+
+  const hex = (h) => {
+    const n = parseInt(h.replace('#', ''), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: 1 };
+  };
+  const css = (c, a = c.a) =>
+    a >= 1 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${+a.toFixed(3)})`;
+
+  function lum(c) {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  // Perceived lightness L* (0..100)
+  const lstar = (c) => {
+    const y = lum(c);
+    return y <= 216 / 24389 ? y * (24389 / 27) : Math.cbrt(y) * 116 - 16;
+  };
+  const contrast = (a, b) => {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  function hsl(c) {
+    const r = c.r / 255, g = c.g / 255, b = c.b / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    const l = (max + min) / 2;
+    if (d === 0) return { h: 0, s: 0, l };
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: (h * 60 + 360) % 360, s, l };
+  }
+  // A color counts as an accent if it is clearly colorful, not grey-ish.
+  // minChroma is higher for backgrounds: sites tint dark surfaces with
+  // content-derived colors (YouTube's ambient mode), and a navy panel is
+  // still a panel, not an accent.
+  const isChromatic = (c, minChroma = 0.12) => {
+    const { s, l } = hsl(c);
+    return s > 0.25 && l > 0.12 && l < 0.92 && s * (1 - Math.abs(2 * l - 1)) > minChroma;
+  };
+  // Blend a translucent color over its backdrop.
+  const over = (c, bg) =>
+    c.a >= 1 ? c : {
+      r: Math.round(c.r * c.a + bg.r * (1 - c.a)),
+      g: Math.round(c.g * c.a + bg.g * (1 - c.a)),
+      b: Math.round(c.b * c.a + bg.b * (1 - c.a)),
+      a: 1,
+    };
+  const mix = (a, b, t) => ({
+    r: Math.round(a.r + (b.r - a.r) * t), g: Math.round(a.g + (b.g - a.g) * t),
+    b: Math.round(a.b + (b.b - a.b) * t), a: 1,
+  });
+  const same = (a, b) => a.r === b.r && a.g === b.g && a.b === b.b;
+
+  // ---------- palette ----------
+
+  let P = null;
+
+  // Returns null for an empty or half-written colors.toml, so a bad file
+  // never paints the page grey-on-grey.
+  function buildPalette(toml) {
+    const v = {};
+    for (const m of (toml || '').matchAll(/^\s*([a-z_]+)\s*=\s*"(#[0-9a-fA-F]{6})"/gm)) v[m[1]] = m[2];
+    if (!v.background || !v.foreground) return null;
+    const pick = (...keys) => hex(v[keys.find((k) => v[k])] || v.foreground);
+    const p = {
+      bg: pick('background'),
+      raised: pick('lighter_background', 'selection'),
+      sunken: pick('dark_background', 'background'),
+      selection: pick('selection', 'lighter_background'),
+      muted: pick('muted', 'selection'),
+      fg: pick('foreground'),
+      fg2: pick('light_foreground', 'foreground'),
+      fg3: pick('dark_foreground', 'muted'),
+      accent: pick('accent', 'blue'),
+    };
+    // Some themes' light_foreground is the stronger of the two: strong text
+    // should get whichever stands out more.
+    if (contrast(p.fg2, p.bg) > contrast(p.fg, p.bg)) [p.fg, p.fg2] = [p.fg2, p.fg];
+    p.hues = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta']
+      .filter((k) => v[k])
+      .map((k) => ({ c: hex(v[k]), h: hsl(hex(v[k])).h }));
+    p.textChoices = [p.fg, p.fg2, p.bg, p.sunken];
+    return p;
+  }
+
+  // ---------- role mapping ----------
+
+  let base = null; // the page's original main background
+  let baseL = 100;
+
+  function nearestHue(c) {
+    const h = hsl(c).h;
+    let best = P.accent, bd = 999;
+    for (const x of P.hues) {
+      const d = Math.min(Math.abs(x.h - h), 360 - Math.abs(x.h - h));
+      if (d < bd) { bd = d; best = x.c; }
+    }
+    return best;
+  }
+
+  // Background: grey surfaces step up the palette's surface ladder by how far
+  // they sit from the page background; colorful ones become the nearest hue.
+  // neutral: ignore hue (see-through tint layers are surfaces, not accents).
+  const BG_CHROMA = 0.25;
+  function mapBg(c, neutral = false) {
+    if (!neutral && isChromatic(c, BG_CHROMA)) return nearestHue(c);
+    const d = Math.abs(lstar(c) - baseL);
+    if (d < 1) return P.bg;
+    if (d < 12) return P.raised;
+    if (d < 30) return P.selection;
+    return P.muted;
+  }
+
+  // One rung up the surface ladder, so a card inside a card stays visible.
+  function stepUp(c) {
+    const ladder = [P.bg, P.raised, P.selection, P.muted];
+    const i = ladder.findIndex((x) => same(x, c));
+    return i >= 0 && i < ladder.length - 1 ? ladder[i + 1] : mix(c, P.fg, 0.15);
+  }
+
+  // Text: keep the original hierarchy (strong / secondary / dim). If a level
+  // isn't readable on the new background, step up to the next stronger level
+  // rather than jumping to the strongest, so dim never outshines secondary.
+  function mapFg(c, origBg, newBg) {
+    const flat = over(c, origBg);
+    let ladder;
+    if (isChromatic(flat)) ladder = [nearestHue(flat)];
+    else {
+      const cr = contrast(flat, origBg);
+      ladder = cr >= 7 ? [P.fg] : cr >= 4 ? [P.fg2, P.fg] : [P.fg3, P.fg2, P.fg];
+    }
+    for (const x of ladder) if (contrast(x, newBg) >= 3) return x;
+    return P.textChoices.reduce((a, b) => (contrast(b, newBg) > contrast(a, newBg) ? b : a));
+  }
+
+  function mapBorder(c, origBg, newBg) {
+    const flat = over(c, origBg);
+    if (isChromatic(flat)) return nearestHue(flat);
+    const d = Math.abs(lstar(flat) - lstar(origBg));
+    if (d < 1) return newBg; // invisible by design (same as its background): keep it invisible
+    return d < 20 ? P.selection : P.muted;
+  }
+
+  const mapGradient = (str) =>
+    str.replace(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g, (tok) => {
+      const c = parse(tok);
+      // See-through stops are glows/shades, not accents (same rule as backgrounds).
+      return c ? css(mapBg(c, c.a < TRANSLUCENT), c.a) : tok;
+    });
+
+  // ---------- applying ----------
+
+  const applied = new WeakMap(); // el -> [[prop, original inline value, original priority, value we wrote]]
+  const effBg = new WeakMap();   // el -> {orig, mapped}: what's painted behind its text
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'HEAD', 'TITLE', 'NOSCRIPT', 'TEMPLATE',
+    'IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'SOURCE', 'IFRAME', 'OBJECT', 'EMBED', 'BR', 'WBR']);
+  const SVG_SHAPES = new Set(['path', 'circle', 'rect', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan', 'use', 'g', 'svg']);
+  const BORDERS = ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'];
+
+  // Inherited colors. When only part of the page is redone, an element
+  // whose text color is inherited reads the color WE gave its parent, not
+  // the site's. Remember what we wrote and what the site's value was, per
+  // element, so a child can see through its parent's override.
+  const written = new WeakMap(); // el -> {prop: css we wrote}
+  const siteVals = new WeakMap(); // el -> {prop: site's own computed value}
+
+  function siteValue(el, prop, computed) {
+    const p = up(el);
+    if (p && written.get(p)?.[prop] === computed) return siteVals.get(p)?.[prop] ?? computed;
+    return computed;
+  }
+
+  function noteSite(el, prop, value) {
+    let v = siteVals.get(el);
+    if (!v) siteVals.set(el, (v = {}));
+    v[prop] = value;
+  }
+
+  function clear(el) {
+    written.delete(el);
+    // Sheet-styled elements: dropping the marker attribute reveals the site's
+    // own colors for just this element. (Toggling the whole generated sheet
+    // instead restyles every element on the page, twice per pass.)
+    if (el.hasAttribute('data-owt')) el.removeAttribute('data-owt');
+    const props = applied.get(el);
+    if (!props) return;
+    for (const [p, v, prio, ours] of props) {
+      // If the site has since written its own value, leave that alone.
+      if (el.style.getPropertyValue(p) !== ours) continue;
+      if (v) el.style.setProperty(p, v, prio);
+      else el.style.removeProperty(p);
+    }
+    applied.delete(el);
+  }
+
+  // Parent across shadow DOM boundaries.
+  const up = (n) => n.parentElement || n.parentNode?.host || null;
+
+  function parentEff(el) {
+    for (let p = up(el); p; p = up(p)) {
+      const e = effBg.get(p);
+      if (e) return e;
+    }
+    return { orig: base, mapped: P.bg };
+  }
+
+  // Hover/focus: if the site changed a color but it maps to the same palette
+  // color as at rest, nudge it toward the foreground so the change shows.
+  let stateMode = false;
+  const restColors = new WeakMap(); // el -> {bg: [orig, mapped], fg: [orig, mapped]}
+
+  function stateful(el, key, orig, mapped) {
+    let rest = restColors.get(el);
+    if (!stateMode) {
+      // Don't record a hovered/focused color as the resting one.
+      if (hoveredSet.has(el) || el === focused) return mapped;
+      if (!rest) restColors.set(el, (rest = {}));
+      rest[key] = [orig, mapped];
+      return mapped;
+    }
+    const r = rest?.[key];
+    if (r && r[0] !== orig && same(r[1], mapped)) {
+      // Text that's already the foreground has nowhere brighter to go.
+      return mix(mapped, same(mapped, P.fg) ? P.accent : P.fg, 0.2);
+    }
+    return mapped;
+  }
+
+  // A translucent white/black (or palette fg) layer that turns `from` into
+  // roughly `to`. The layer color is always further out than `to`, so the
+  // alpha stays in (0, 1].
+  function tint(from, to) {
+    const dl = lstar(to) - lstar(from);
+    if (Math.abs(dl) < 0.5) return { ...to, a: 0 };
+    const lt = lstar(to);
+    // The palette's foreground if it lies in the right direction, else white/black.
+    const options = dl > 0
+      ? [P.fg, hex('#ffffff')].filter((x) => lstar(x) > lt)
+      : [P.fg, hex('#000000')].filter((x) => lstar(x) < lt);
+    const t = options[0];
+    if (!t) return { ...to, a: 1 };
+    const a = dl / (lstar(t) - lstar(from));
+    return { ...t, a: +Math.min(1, Math.max(0.04, a)).toFixed(3) };
+  }
+
+  function mapSurface(flat, parent, neutral = false) {
+    const mapped = mapBg(flat, neutral);
+    // Visibly different from what's behind it but landed on the same color:
+    // step up so the chip/card doesn't vanish into its parent.
+    if (same(mapped, parent.mapped) && Math.abs(lstar(flat) - lstar(parent.orig)) >= 1) return stepUp(mapped);
+    return mapped;
+  }
+
+  // Faint translucent layers (chips, selected rows, hover shades) are
+  // re-expressed as a tint over the new backdrop; keeping the site's 5%
+  // alpha would make them vanish.
+  const surfaceOut = (mapped, alpha, flat, parentMapped) =>
+    alpha < 0.35 && !isChromatic(flat, BG_CHROMA) ? tint(parentMapped, mapped) : { ...mapped, a: alpha };
+
+  // Half-transparent layers are treated as plain surfaces, whatever their hue:
+  // sites tint them with colors pulled from thumbnails/video (YouTube hover
+  // cards, menu buttons), which shouldn't light up as palette accents.
+  const TRANSLUCENT = 0.6;
+
+  // Canvas pixels can't be recolored. Ambient glows (YouTube's ambient mode)
+  // are a tiny bitmap stretched many times over and filled with the site's
+  // own background color around the glow, which shows up as a black block
+  // on a themed page. Blending them away doesn't work reliably (sites
+  // isolate them in their own layers), so hide them. Real canvases (games,
+  // charts, maps, editors) are drawn near their own resolution and are left
+  // alone.
+  function planCanvas(el, out) {
+    const r = el.getBoundingClientRect();
+    const stretched = el.width > 0 && el.height > 0 && r.width / el.width > 4 && r.height / el.height > 4;
+    if (!stretched || getComputedStyle(el).pointerEvents !== 'none') return;
+    out.push([el, [['visibility', 'hidden']], []]);
+  }
+
+  // Read phase: decide what to write, without touching the DOM.
+  function plan(el, out) {
+    if (el.tagName === 'CANVAS') return planCanvas(el, out);
+    if (SKIP.has(el.tagName)) return;
+    const cs = getComputedStyle(el);
+    const writes = [];
+    const parent = parentEff(el);
+    let eff = parent;
+
+    if (el instanceof SVGElement) {
+      if (SVG_SHAPES.has(el.localName)) {
+        for (const prop of ['fill', 'stroke']) {
+          const site = siteValue(el, prop, cs[prop]);
+          noteSite(el, prop, site);
+          const c = parse(site);
+          if (!c) continue;
+          // Colored icon parts (logos, status dots) keep their hue; the
+          // readability check is for text, and would grey them out.
+          const flat = over(c, parent.orig);
+          const color = isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped);
+          writes.push([prop, css(color, c.a)]);
+        }
+      }
+      if (writes.length) out.push([el, writes, []]);
+      return;
+    }
+
+    const isRoot = el === document.documentElement || el === document.body;
+    const bg = parse(cs.backgroundColor);
+    if (isRoot) {
+      writes.push(['background-color', css(P.bg, 1)]);
+      eff = { orig: base, mapped: P.bg };
+    } else if (bg) {
+      const flat = over(bg, parent.orig);
+      const mapped = stateful(el, 'bg', cs.backgroundColor, mapSurface(flat, parent, bg.a < TRANSLUCENT));
+      const o = surfaceOut(mapped, bg.a, flat, parent.mapped);
+      writes.push(['background-color', css(o)]);
+      eff = { orig: flat, mapped: over(o, parent.mapped) };
+    }
+    if (cs.backgroundImage.includes('gradient')) {
+      writes.push(['background-image', mapGradient(cs.backgroundImage)]);
+    }
+    effBg.set(el, eff);
+
+    // ::before / ::after can't take inline styles; they get generated rules,
+    // which can't reach into shadow roots, so skip elements in those.
+    const siteColor = siteValue(el, 'color', cs.color);
+    noteSite(el, 'color', siteColor);
+    const pseudo = [];
+    if (el.getRootNode() === document) {
+      for (const ps of ['::before', '::after']) {
+        const pc = getComputedStyle(el, ps);
+        if (pc.content === 'none' || pc.content === 'normal') continue;
+        const w = [];
+        // A badge/tooltip with its own background: its text and borders
+        // are judged against that background, not the element's.
+        let peff = eff;
+        const pbg = parse(pc.backgroundColor);
+        if (pbg) {
+          const flat = over(pbg, eff.orig);
+          const o = surfaceOut(mapSurface(flat, eff, pbg.a < TRANSLUCENT), pbg.a, flat, eff.mapped);
+          w.push(['background-color', css(o)]);
+          peff = { orig: flat, mapped: over(o, eff.mapped) };
+        }
+        if (pc.backgroundImage.includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
+        // Inherited pseudo text only needs its own color on its own background.
+        const pColor = pc.color === cs.color ? siteColor : pc.color;
+        const pfg = parse(pColor);
+        if (pfg && (pbg || pc.color !== cs.color)) w.push(['color', css(mapFg(pfg, peff.orig, peff.mapped), 1)]);
+        for (const prop of BORDERS) {
+          if (pc[prop.replace('-color', '-width')] === '0px') continue;
+          const c = parse(pc[prop]);
+          if (c) w.push([prop, css(mapBorder(c, peff.orig, peff.mapped), 1)]);
+        }
+        if (w.length) pseudo.push([ps, w]);
+      }
+    }
+
+    const fg = parse(siteColor);
+    if (fg) writes.push(['color', css(stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), 1)]);
+
+    for (const prop of BORDERS) {
+      if (cs[prop.replace('-color', '-width')] === '0px') continue;
+      const c = parse(cs[prop]);
+      if (c) writes.push([prop, css(mapBorder(c, eff.orig, eff.mapped), 1)]);
+    }
+    const caret = parse(cs.caretColor);
+    if (caret) writes.push(['caret-color', css(P.fg, 1)]);
+    if (el === document.documentElement) {
+      writes.push(['scrollbar-color', `${css(P.muted, 1)} ${css(P.bg, 1)}`]);
+    }
+    if (writes.length || pseudo.length) out.push([el, writes, pseudo]);
+  }
+
+  // Generated rules, applied through a data-owt attribute on the element.
+  // Used for ::before/::after (which can't take inline styles) and for
+  // custom elements: component frameworks track their own inline styles, and
+  // an extra inline `color` on YouTube's ytd-* elements breaks its renderer
+  // (the watch page never finishes loading).
+  // Elements with identical colors share one rule (the id is per rule body,
+  // not per element): a rule per element meant ~2,400 attribute rules on
+  // YouTube and 800 ms of style recalculation per scroll.
+  let pseudoStyle = null;
+  const pseudoRules = new Map(); // id -> rule text
+  const ruleIds = new Map();     // rule body -> id
+  let pseudoDirty = false;
+  let nextId = 0;
+
+  const viaSheet = (el) => el.localName.includes('-') && el.getRootNode() === document;
+
+  function writeRules(el, writes, pseudo) {
+    const current = el.getAttribute('data-owt');
+    if (!writes.length && !pseudo.length) {
+      if (current !== null) el.removeAttribute('data-owt');
+      return;
+    }
+    const decl = (w) => w.map(([p, v]) => `${p}: ${v} !important;`).join(' ');
+    const body = (writes.length ? `{ ${decl(writes)} }` : '') + pseudo.map(([ps, w]) => `${ps} { ${decl(w)} }`).join('');
+    let id = ruleIds.get(body);
+    // :not(#_#_#_) matches everything but lifts specificity to (3,1,0), so a
+    // site's own `my-box.dark { color: #000 !important }` doesn't win.
+    const sel = (ps = '') => `[data-owt="${id}"]:not(#_#_#_)${ps}`;
+    if (!id) {
+      id = String(++nextId);
+      ruleIds.set(body, id);
+      pseudoRules.set(id, [
+        ...(writes.length ? [`${sel()} { ${decl(writes)} }`] : []),
+        ...pseudo.map(([ps, w]) => `${sel(ps)} { ${decl(w)} }`),
+      ].join('\n'));
+      pseudoDirty = true;
+    }
+    if (current !== id) el.setAttribute('data-owt', id);
+  }
+
+  // Only rewrites the stylesheet when a rule actually changed.
+  function flushPseudo() {
+    if (!pseudoDirty) return;
+    pseudoDirty = false;
+    if (!pseudoStyle?.isConnected) {
+      pseudoStyle = document.createElement('style');
+      (document.head || document.documentElement).appendChild(pseudoStyle);
+    }
+    pseudoStyle.textContent = [...pseudoRules.values()].join('\n');
+  }
+
+  // Elements under root (including open shadow roots), parents first.
+  function collect(root, els, seen) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let n = root.nodeType === 1 ? root : walker.nextNode(); n; n = walker.nextNode()) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (n.style?.setProperty) els.push(n); // some XML-namespace elements have no style
+      if (n.shadowRoot) {
+        watchRoot(n.shadowRoot);
+        collect(n.shadowRoot, els, seen);
+      }
+    }
+  }
+
+  // roots: redo whole subtrees. singles: redo just those elements.
+  // still: pause transitions while swapping, so hover changes don't fade
+  //        between the site's raw color and the themed one.
+  // full: the whole page, re-detecting the page's base color first.
+  function processRoots(roots, { singles = [], still = false, full = false } = {}) {
+    const els = [];
+    const seen = new Set();
+    for (const r of roots) if (r.isConnected) collect(r, els, seen);
+    for (const s of singles) {
+      if (s.isConnected && !seen.has(s) && s.style?.setProperty) {
+        seen.add(s);
+        els.push(s);
+      }
+    }
+    const transitions = still ? els.map((el) => {
+      if (viaSheet(el)) return null;
+      const prev = [el.style.getPropertyValue('transition'), el.style.getPropertyPriority('transition')];
+      el.style.setProperty('transition', 'none', 'important');
+      return prev;
+    }) : null;
+    els.forEach(clear);
+    // Read the site's own colors: our early cover must be off while reading.
+    if (earlySheet) earlySheet.disabled = true;
+    if (full) {
+      detectBase();
+      if (pseudoRules.size) {
+        // Rules are rebuilt from scratch (drops ones no element uses any more).
+        pseudoRules.clear();
+        ruleIds.clear();
+        pseudoDirty = true;
+      }
+    }
+    const out = [];
+    stateMode = still;
+    for (const el of els) plan(el, out);
+    stateMode = false;
+    for (const [el, writes, pseudo] of out) {
+      const w = {};
+      for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke') w[p] = v;
+      written.set(el, w);
+      if (viaSheet(el)) {
+        writeRules(el, writes, pseudo);
+        continue;
+      }
+      writeRules(el, [], pseudo);
+      const saved = writes.map(([p]) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+      for (const [p, v] of writes) el.style.setProperty(p, v, 'important');
+      saved.forEach((s) => s.push(el.style.getPropertyValue(s[0]))); // as the browser normalized it
+      applied.set(el, saved);
+    }
+    // The early cover's job is done once <html>/<body> carry our colors.
+    if (earlySheet) {
+      earlySheet.ownerNode?.remove();
+      earlySheet = null;
+    }
+    flushPseudo();
+    if (still) {
+      void document.documentElement.offsetWidth; // settle styles before transitions return
+      els.forEach((el, i) => {
+        if (!transitions[i]) return; // styled via the sheet, never touched
+        const [v, prio] = transitions[i];
+        if (v) el.style.setProperty('transition', v, prio);
+        else el.style.removeProperty('transition');
+      });
+    }
+    observer?.takeRecords(); // drop the mutations we just caused
+  }
+
+  // ---------- hover / focus ----------
+  // Our inline !important colors beat the site's :hover and :focus rules, so
+  // when the pointer or focus moves, redo the elements whose state changed:
+  // clearing our overrides lets the browser report the real hover colors.
+
+  const HOVER_SUBTREE_MAX = 400;
+  let hovered = []; // the pointer's element and its ancestors
+  let hoveredSet = new Set();
+  let focused = null;
+  let stateFrame = 0;
+  let stateTrees = new Set();
+  let stateSingles = new Set();
+
+  function chain(el) {
+    const out = [];
+    for (let n = el; n && n.nodeType === 1; n = up(n)) out.push(n);
+    return out;
+  }
+
+  function stateRoot(el) {
+    // Small subtrees get redone whole (rules like .row:hover .title);
+    // big containers only redo themselves.
+    let count = 0;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+    for (let n = el; n && count <= HOVER_SUBTREE_MAX; n = walker.nextNode()) {
+      count += 1 + (n.shadowRoot ? n.shadowRoot.querySelectorAll('*').length : 0); // shadow content is redone too
+    }
+    (count <= HOVER_SUBTREE_MAX ? stateTrees : stateSingles).add(el);
+    stateFrame ||= requestAnimationFrame(flushState);
+  }
+
+  function flushState() {
+    stateFrame = 0;
+    const trees = [...stateTrees].filter((r) => {
+      for (let p = up(r); p; p = up(p)) if (stateTrees.has(p)) return false;
+      return true;
+    });
+    const singles = [...stateSingles];
+    stateTrees = new Set();
+    stateSingles = new Set();
+    processRoots(trees, { singles, still: true });
+  }
+
+  function setHovered(next) {
+    if (next[0] === hovered[0]) return;
+    const nextSet = new Set(next);
+    const changed = [...next.filter((n) => !hoveredSet.has(n)), ...hovered.filter((n) => !nextSet.has(n))];
+    hovered = next;
+    hoveredSet = nextSet;
+    changed.forEach(stateRoot);
+  }
+
+  const onPointer = (e) => setHovered(chain(e.composedPath()[0]));
+  // Pointer left the window: there's no mouseover for "nothing".
+  const onPointerOut = (e) => { if (!e.relatedTarget) setHovered([]); };
+
+  function onFocus(e) {
+    const el = e.type === 'focusin' ? e.composedPath()[0] : null;
+    const prev = focused;
+    focused = el;
+    if (prev?.isConnected) stateRoot(prev);
+    if (el) stateRoot(el);
+  }
+
+  function watchStates() {
+    document.addEventListener('mouseover', onPointer, { capture: true, passive: true });
+    document.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
+    document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('focusout', onFocus, true);
+  }
+
+  // ---------- base color ----------
+
+  // The page's base is the background that actually covers the whole
+  // screen, not necessarily <body>'s (Facebook paints a full-screen white
+  // layer over a grey body). Only surfaces covering (nearly) the entire
+  // viewport count: a video theater box or hero banner can cover most of it
+  // without being the page. Topmost such surface wins. Only called with all
+  // our overrides cleared.
+  function dominantBg() {
+    const w = innerWidth, h = innerHeight;
+    if (!w || !h) return null;
+    const votes = new Map();
+    for (const fx of [0.15, 0.5, 0.85]) for (const fy of [0.2, 0.5, 0.8]) {
+      for (const el of document.elementsFromPoint(w * fx, h * fy)) {
+        const r = el.getBoundingClientRect();
+        if (r.width < w * 0.95 || r.height < h * 0.95) continue;
+        const c = parse(getComputedStyle(el).backgroundColor);
+        // Only (nearly) opaque surfaces: a modal's 60% black scrim covers the
+        // whole screen too, but isn't the page.
+        if (!c || c.a < 0.95) continue;
+        const key = css(c, 1);
+        votes.set(key, (votes.get(key) || 0) + 1);
+        break;
+      }
+    }
+    let best = null, n = 0;
+    for (const [k, v] of votes) if (v > n) { best = k; n = v; }
+    return best && parse(best);
+  }
+
+  function detectBase() {
+    const b = document.body && parse(getComputedStyle(document.body).backgroundColor);
+    const hs = getComputedStyle(document.documentElement);
+    const h = parse(hs.backgroundColor);
+    // Nothing painted: the browser's canvas shows, which is dark on color-scheme: dark pages.
+    const canvas = /dark/.test(hs.colorScheme) && !/light/.test(hs.colorScheme) ? hex('#121212') : hex('#ffffff');
+    base = dominantBg()
+      || (b && b.a > 0.5 ? over(b, h || canvas) : h && h.a > 0.5 ? h : canvas);
+    baseL = lstar(base);
+  }
+
+  function fullPass() {
+    if (!document.documentElement) return;
+    processRoots([document.documentElement], { full: true });
+  }
+
+  // ---------- watching for changes ----------
+
+  let observer = null;
+  let pendingFull = false;
+  let pendingTrees = new Set();
+  let pendingSingles = new Set();
+  let timer = 0;
+
+  function schedule(el, kind = 'tree') {
+    if (kind === 'full') pendingFull = true;
+    else (kind === 'single' ? pendingSingles : pendingTrees).add(el);
+    if (!timer) timer = setTimeout(flush, 30);
+  }
+
+  // Full passes are expensive on big pages; a site animating a color variable
+  // on <html> could otherwise trigger one every 30 ms.
+  const FULL_PASS_GAP = 400;
+  let lastFull = 0;
+
+  function flush() {
+    timer = 0;
+    const wait = lastFull + FULL_PASS_GAP - performance.now();
+    if (pendingFull && wait > 0) {
+      timer = setTimeout(flush, wait);
+      return;
+    }
+    const trees = pendingTrees, singles = pendingSingles, full = pendingFull;
+    pendingTrees = new Set();
+    pendingSingles = new Set();
+    pendingFull = false;
+    if (full) {
+      lastFull = performance.now();
+      return fullPass();
+    }
+    // Drop roots already covered by an ancestor in the same batch.
+    const list = [...trees].filter((r) => {
+      for (let p = up(r); p; p = up(p)) if (trees.has(p)) return false;
+      return true;
+    });
+    processRoots(list, { singles: [...singles] });
+  }
+
+  const watchedRoots = new WeakSet();
+  function watchRoot(root) {
+    if (!observer || watchedRoots.has(root)) return;
+    watchedRoots.add(root);
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeOldValue: true });
+    // Moving between two elements in the same shadow root never reaches the
+    // document as mouseover/mouseout (both retarget to the host), so listen
+    // inside the shadow root too.
+    if (root instanceof ShadowRoot) {
+      root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
+      root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
+    }
+  }
+
+  // Sites switch states with plain attributes too (YouTube: theater,
+  // is-expanded, hovered), so watch them all except ones that never affect
+  // colors and change constantly.
+  const IGNORED_ATTRS = /^(aria-|data-owt$|tabindex$|title$|alt$|value$|src$|srcset$|href$|d$|transform$|points$|x$|y$|width$|height$|viewBox$|currentTime$)/;
+  // On SVG, only these attributes can change a color.
+  const SVG_COLOR_ATTRS = new Set(['class', 'style', 'fill', 'stroke', 'color', 'stop-color', 'flood-color']);
+  // Properties that can carry a color (not background-position, border-width...).
+  const COLOR_PROP = /^(color|background|background-color|background-image|border(-(top|right|bottom|left|block|inline)(-start|-end)?)?(-color)?|outline(-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|text-decoration(-color)?|stop-color|flood-color)$/;
+  const COLORISH = /#|rgb|hsl|lab|lch|color|var\(/;
+
+  // Animation libraries rewrite inline transform/opacity every frame; only
+  // react when a color-related declaration actually changed (including our
+  // own overrides being wiped, or a CSS variable that holds a color).
+  // Returns 'var' for a color variable (can recolor the whole page), true for
+  // a color property, false when nothing color-related changed.
+  function styleChangeMatters(oldStyle, newStyle) {
+    const parse = (s) => {
+      const m = new Map();
+      for (const part of (s || '').split(';')) {
+        const i = part.indexOf(':');
+        if (i > 0) m.set(part.slice(0, i).trim().toLowerCase(), part.slice(i + 1).trim());
+      }
+      return m;
+    };
+    const a = parse(oldStyle), b = parse(newStyle);
+    let result = false;
+    for (const k of new Set([...a.keys(), ...b.keys()])) {
+      if (a.get(k) === b.get(k)) continue;
+      if (k.startsWith('--')) {
+        if (COLORISH.test((a.get(k) || '') + (b.get(k) || ''))) return 'var';
+      } else if (COLOR_PROP.test(k)) {
+        result = true;
+      }
+    }
+    return result;
+  }
+
+  function watch() {
+    observer = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'childList') {
+          for (const n of r.addedNodes) if (n.nodeType === 1) schedule(n);
+          continue;
+        }
+        const t = r.target;
+        const name = r.attributeName;
+        if (IGNORED_ATTRS.test(name)) continue;
+        if (SKIP.has(t.tagName)) continue; // images, video etc. are never recolored
+        if (t instanceof SVGElement && !SVG_COLOR_ATTRS.has(name)) continue;
+        const styleChange = name === 'style' ? styleChangeMatters(r.oldValue, t.getAttribute('style')) : null;
+        if (styleChange === false) continue;
+        if (t === document.documentElement || t === document.body) {
+          // A class/attribute flip on <html>/<body> is usually the site's own
+          // theme switch, and so is a color variable changing there. Plain
+          // style writes (scroll-linked colors, scroll locks) are frequent,
+          // so those only redo the element itself.
+          schedule(t, name === 'style' && styleChange !== 'var' ? 'single' : 'full');
+        } else {
+          schedule(t);
+        }
+      }
+    });
+    watchRoot(document.documentElement);
+  }
+
+  // ---------- startup ----------
+
+  let earlySheet = null;
+  let lastToml = '';
+
+  function paintEarly() {
+    // Cover the page with the theme background before the first paint so
+    // there's no white flash while the DOM loads. Removed after the first pass.
+    if (!document.documentElement) return;
+    const style = document.createElement('style');
+    style.textContent = `html, body { background-color: ${css(P.bg, 1)} !important; color: ${css(P.fg, 1)} !important; }`;
+    (document.head || document.documentElement).appendChild(style);
+    earlySheet = style.sheet;
+  }
+
+  // In an iframe, follow the on/off setting of the site in the address bar.
+  function topHost() {
+    const anc = location.ancestorOrigins;
+    if (anc && anc.length) {
+      try { return new URL(anc[anc.length - 1]).host; } catch {}
+    }
+    return location.host;
+  }
+
+  function init(reply) {
+    if (!reply || !reply.enabled) return;
+    P = buildPalette(reply.toml);
+    if (!P) return;
+    lastToml = reply.toml;
+    paintEarly();
+    const start = () => { watch(); fullPass(); watchStates(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+    // Late stylesheets and fonts can change colors after DOMContentLoaded.
+    window.addEventListener('load', () => schedule(null, 'full'), { once: true });
+    // Pick up an Omarchy theme switch when the tab is looked at again.
+    const refresh = () => {
+      if (document.hidden) return;
+      chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (r) => {
+        if (chrome.runtime.lastError || !r || !r.enabled || r.toml === lastToml) return;
+        const next = buildPalette(r.toml);
+        if (!next) return;
+        lastToml = r.toml;
+        P = next;
+        fullPass();
+      });
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+  }
+
+  // Only HTML pages: standalone SVG/XML documents are images, leave them be.
+  if (!(document instanceof HTMLDocument)) return;
+  chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (reply) => {
+    if (chrome.runtime.lastError) return;
+    init(reply);
+  });
+})();
