@@ -9,13 +9,18 @@
 #
 # Safety rules:
 # - The target must be .../omarchy-web-theme/extension, and neither of those
-#   two folders may be a symlink or belong to someone else.
+#   two folders may be a symlink. Both must be private: owned by this user and
+#   writable by nobody else. The folders above them must not let another
+#   account swap them out either.
+# - .installed is trusted only if it is private too. An installed file that
+#   isn't private is replaced with a fresh copy.
 # - A file is replaced or removed only if this script installed it: its
 #   checksum must be in .installed (written here) or in the list of files that
 #   versions before .installed existed shipped. Otherwise nothing is changed.
 # - Files are written to a fresh mktemp file, then renamed into place, so a
 #   browser starting at the same time never reads a half-written one.
 set -u
+umask 022 # what we create is writable by this user only
 record=.installed
 shipped_before='a38ec3c1b4af449f42d1c90c779edbb418ac74778d8d7845b9a9e222298c6c74  background.js
 ef1d07cb8663671c32225589107a563b4d8365e482faebc0d7ae672500e524a7  background.js
@@ -26,6 +31,24 @@ d32334739f43b90d6419329f82041dc91aa339f1ef0610b945f3f9107a079a0c  manifest.json
 54ca5610a51dc16f70e8bbef33305df148d09ef16929f5df48997bb1b4cf40b0  manifest.json'
 
 die() { echo "sync-extension: $*" >&2; exit 1; }
+me=$(id -u) || exit 1
+# Write access granted through an ACL shows up in the group bits as well.
+private() { # path: owned by us, writable by nobody else
+  s=$(stat -c '%u %a' -- "$1") || return 1
+  [ "${s% *}" = "$me" ] && [ $((0${s#* } & 022)) -eq 0 ]
+}
+safe_parents() { # path: nobody but us and root can rename what's inside
+  p=$1
+  while :; do
+    s=$(stat -Lc '%u %a' -- "${p:-/}") || return 1
+    case ${s% *} in 0|"$me") ;; *) die "${p:-/} belongs to another user" ;; esac
+    # Sticky folders (/tmp) are fine: only a file's owner can rename it there.
+    [ $((0${s#* } & 022)) -eq 0 ] || [ $((0${s#* } & 01000)) -ne 0 ] ||
+      die "$p can be written to by other accounts; fix with: chmod go-w '$p'"
+    [ -n "$p" ] || return 0
+    p=${p%/*}
+  done
+}
 
 [ $# -eq 3 ] || die "expected 3 arguments"
 src=$(CDPATH= cd -P -- "$1" && pwd -P) || die "no extension source at $1"
@@ -37,10 +60,13 @@ case $dst in /*/omarchy-web-theme/extension) ;; *) die "unexpected target: $dst"
 own=${dst%/extension}
 mkdir -p -- "${own%/*}" || exit 1
 base=$(CDPATH= cd -P -- "${own%/*}" && pwd -P) || exit 1
+# As written and as resolved: they differ when a folder on the way is a symlink.
+safe_parents "${own%/*}" || exit 1
+safe_parents "$base" || exit 1
 for d in "$own" "$dst"; do
   [ ! -L "$d" ] || die "$d is a symlink, not touching it"
   [ -d "$d" ] || mkdir -- "$d" || exit 1
-  [ -O "$d" ] || die "$d belongs to another user"
+  private "$d" || die "$d belongs to or can be written to by another account, so its contents can't be trusted; delete $own and restart the shell to reinstall"
 done
 # From here on every path is relative to the folder we are in, so swapping a
 # folder for a symlink can't redirect a write.
@@ -54,6 +80,7 @@ line() { # source file, name: its line in the record
 }
 if exists "$record"; then
   [ -f "$record" ] && [ ! -L "$record" ] || die "$dst/$record is not a regular file"
+  private "$record" || die "$dst/$record belongs to or can be written to by another account, so it can't be trusted; delete $own and restart the shell to reinstall"
   known=$(cat "./$record") || exit 1
 else
   known=
@@ -99,7 +126,7 @@ if [ "$known" != "${new%?}" ]; then
   printf '%s\n%s' "$known" "$new" | put "$record" || die "could not write $dst/$record"
 fi
 for n in $names; do
-  cmp -s -- "$(source_of "$n")" "./$n" && continue
+  cmp -s -- "$(source_of "$n")" "./$n" && private "./$n" && continue
   put "$n" < "$(source_of "$n")" || die "could not install $n"
 done
 # Scripts an older version installed and this one no longer ships.

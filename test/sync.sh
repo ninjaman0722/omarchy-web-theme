@@ -52,5 +52,34 @@ ok "symlinked record refused" '[ $rc != 0 ] && [ "$(cat "$H/victim")" = mine ]'
 fresh; rm "$S/browser-manifest.json"; run; rc=$?
 ok "missing source changes nothing" '[ $rc != 0 ] && [ ! -e "$D" ]'
 
+# --- other accounts ---
+refused() { # name: the run must fail for the permission reason and change nothing
+  a=$(state "$D"); e=$(sh "$script" "$S" "$D" "$P" 2>&1); rc=$?
+  ok "$1" '[ $rc != 0 ] && [ "$a" = "$(state "$D")" ] && case $e in *"another account"*|*"other accounts"*) true ;; *) false ;; esac'
+}
+fresh; (umask 000; mkdir -m 755 "$H/share"; run); rc=$?
+ok "loose umask still installs privately" '[ $rc = 0 ] && [ -z "$(find "$H/share" ! -type l -perm /022)" ]'
+for w in g+w o+w; do
+  fresh; run; chmod $w "$D"; echo "// v2" >> "$S/content.js"; refused "extension folder with $w refused"
+  fresh; run; chmod $w "${D%/*}"; echo "// v2" >> "$S/content.js"; refused "omarchy-web-theme folder with $w refused"
+  fresh; run; chmod $w "$H/share"; echo "// v2" >> "$S/content.js"; refused "parent folder with $w refused"
+  fresh; run; chmod $w "$D/.installed"; echo "// v2" >> "$S/content.js"; refused "record with $w refused"
+done
+fresh; mkdir -p "$D"; cp "$S/content.js" "$D/"; chmod 777 "$D"; refused "writable folder without a record refused"
+fresh; mkdir -m 777 "$H/loose"; mkdir "$H/loose/real"; ln -s "$H/loose/real" "$H/share"; mkdir -p "$D"; refused "writable folder behind a symlinked parent refused"
+fresh; run; chmod 666 "$D/content.js"; i=$(stat -c %i "$D/content.js"); run; rc=$?
+ok "writable installed file replaced by a private copy" '[ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && [ "$(stat -c %a "$D/content.js")" = 644 ] && [ "$i" != "$(stat -c %i "$D/content.js")" ]'
+if command -v setfacl >/dev/null && fresh && run && setfacl -m u:65534:rwx "$D" 2>/dev/null; then
+  echo "// v2" >> "$S/content.js"; refused "write access through an ACL refused"
+else echo "SKIP  write access through an ACL (no setfacl here)"; fi
+# Files owned by someone else need root to create, so stat is made to say so.
+real=$(command -v stat); mkdir "$T/bin"
+printf '#!/bin/sh\nfor a; do :; done\nout=$("%s" "$@") || exit 1\n[ "${a##*/}" = "$FOREIGN" ] && out="12345 ${out#* }"\necho "$out"\n' "$real" > "$T/bin/stat"; chmod +x "$T/bin/stat"
+for n in extension omarchy-web-theme .installed; do
+  fresh; run; echo "// v2" >> "$S/content.js"; a=$(state "$D")
+  e=$(FOREIGN=$n PATH="$T/bin:$PATH" sh "$script" "$S" "$D" "$P" 2>&1); rc=$?
+  ok "$n owned by another account refused" '[ $rc != 0 ] && [ "$a" = "$(state "$D")" ] && case $e in *"another account"*) true ;; *) false ;; esac'
+done
+
 [ $failed = 0 ] && echo "all passed" || echo FAILED
 exit $failed
