@@ -46,7 +46,7 @@ Nothing else is written.
 
 - The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner) and `activeTab` (for the toolbar button).
 - It makes no network requests and collects nothing. The palette is read from a file in its own folder.
-- The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), plus a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`. It does nothing after that.
+- The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink, it changes nothing and logs a warning. It does nothing after that.
 
 ## Known limits
 
@@ -73,6 +73,7 @@ The tests load a copy of the extension in headless Chromium with a fixed Nord pa
 ```bash
 node test/smoke.mjs        # pages get repainted, and a palette swap is picked up
 node test/regressions.mjs  # one check per bug fixed so far; all should PASS
+sh test/sync.sh            # the installer only ever touches its own files
 node test/flash.mjs        # how long a page shows its own colors while loading
 node test/sweep.mjs        # 20 large sites, extension off vs on: page errors, load and scroll cost (~5 min, needs network)
 omarchy plugin validate .

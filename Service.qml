@@ -31,6 +31,7 @@ Scope {
       root.localPath("extension"),
       root.home + "/.local/share/omarchy-web-theme/extension",
       root.home + "/.local/state/omarchy/current/theme/colors.toml"]
+    stderr: SplitParser { onRead: function(line) { console.warn("web-theme: " + line) } }
     onExited: function(exitCode) {
       if (exitCode !== 0) console.warn("web-theme: could not copy the extension to ~/.local/share/omarchy-web-theme/extension")
     }
