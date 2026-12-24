@@ -45,7 +45,8 @@ Nothing else is written.
 ## Permissions and privacy
 
 - The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner) and `activeTab` (for the toolbar button).
-- It makes no network requests and collects nothing. The palette is read from a file in its own folder.
+- It collects nothing and sends nothing about you or the page anywhere. The palette is read from a file in its own folder.
+- The only network requests it makes are for small icons and logos the page already shows: it asks for the same image again, so it can read its colors and repaint it. Requests to another server go without cookies.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning. It does nothing after that.
 
 ## Known limits
@@ -63,7 +64,30 @@ Nothing else is written.
 - A web component that replaces its own stylesheets while open loses the theme until you move the mouse over it. Inside components, colors a site forces with `!important` in a cascade layer stay as they are.
 - The first page after starting the browser can flash briefly.
 - Theming happens while the page loads, which costs processor time on very large pages (YouTube, Amazon).
-- If a site looks wrong, turn the theme off for that site with the toolbar button.
+- If a site looks wrong, turn the theme off for that site with the toolbar button, and please [report it](#report-a-problem).
+
+## Report a problem
+
+First, a quick check:
+
+1. Make sure you're up to date: run `omarchy plugin update`, click the reload icon on the extension's card in `chrome://extensions`, and reload the page.
+2. Turn the theme off for the site with the toolbar button. If the problem is still there, it isn't caused by this extension.
+3. See if it's one of the [known limits](#known-limits).
+
+Then [open an issue](https://github.com/ninjaman0722/omarchy-web-theme/issues/new), one per problem, with:
+
+- **The page's address**, and whether you have to be signed in to see it. If it's private, name the site and describe the page ("the compose window in Gmail").
+- **What's wrong and how to make it happen**, step by step. Say if it only shows while loading, hovering, clicking or typing.
+- **Two screenshots** of the same spot, theme on and theme off.
+- **Your Omarchy theme**, and whether another theme has the problem too.
+- **Your browser and its version**, and the extension's version (on its card in `chrome://extensions`).
+- **Other extensions that change how pages look**, such as Dark Reader.
+
+Issues are public. Crop or cover names, addresses, messages and anything else private in your screenshots and links.
+
+If something you wrote was changed or lost, or a site stopped working, put that in the title. Those get fixed before wrong colors. If you can, include the text before and after, using made-up text.
+
+If it's a single icon or button, this helps a lot: right-click it, choose **Inspect**, then right-click the highlighted line, choose **Copy > Copy element**, and paste it into the issue. Check it for private text first.
 
 ## Dependencies
 
