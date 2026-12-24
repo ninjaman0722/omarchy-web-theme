@@ -24,7 +24,7 @@ conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-defaul
 
 fresh; conf '--load-extension=/a/one,/a/two' > "$F"; cp "$F" "$H/before"; cp "$F" "$C/brave-origin-flags.conf"; add
 ok "added to the end of the line, nothing else changed" '[ $rc = 0 ] && conf "--load-extension=/a/one,/a/two,$E" | cmp -s - "$F" && cmp -s "$F" "$C/brave-origin-flags.conf"'
-ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed Restart Chromium and Brave Origin to see it." ]'
+ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium and Brave Origin windows, web apps too, then open the browser again." ]'
 ok "no flags file is created" '[ ! -e "$C/brave-flags.conf" ]'
 i=$(stat -c %i "$F"); add
 ok "second run changes nothing and stays quiet" '[ "$i" = "$(stat -c %i "$F")" ] && [ $(wc -l < "$NOTES") = 1 ]'
@@ -67,7 +67,7 @@ printf '#!/bin/sh\n' > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/google-ch
 fresh; add; add
 ok "only Chrome: one notification that opens the steps" '[ $rc = 0 ] && [ "$(cat "$NOTES")" = "Web Theme in Google Chrome Chrome needs a few steps by hand. Click to see them. --exec xdg-open https://github.com/ninjaman0722/omarchy-web-theme#google-chrome" ]'
 fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/chrome-flags.conf"; cp "$F" "$H/before"; add
-ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "Restart Chromium to" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
+ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium windows" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED

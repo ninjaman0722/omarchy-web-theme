@@ -15,9 +15,9 @@ It has two parts:
 omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
 ```
 
-Then restart your browser when the notification asks for it. That's all for **Chromium, Brave and Brave Origin**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
+Then restart your browser when the notification asks for it: close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave and Brave Origin**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
-Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser to get the new version.
+Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser the same way to get the new version.
 
 ### Google Chrome
 

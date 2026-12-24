@@ -116,7 +116,7 @@ add() {
       restart="$restart${restart:+ and }$l"
     fi
   done
-  [ -z "$restart" ] || notify "Web Theme is installed" "Restart $restart to see it."
+  [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
   if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
     note google-chrome
     notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to see them." --exec xdg-open "$chrome_steps"
