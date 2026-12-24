@@ -53,7 +53,11 @@ Nothing else is written.
 - Photos, video, canvas and the browser's own tooltips keep their colors. Small single-color logos that would vanish into the background are inverted, but only when the site serves them itself; images from another domain can't be read. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
 - Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
 - Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
-- Printing uses the site's own colors, and copied text takes the site's colors along, not the theme's.
+- Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none.
+- Colors aren't written into a page's own styles, but a page that saves its own HTML can save the `data-owt` markers they're attached to. They do nothing by themselves. Four kinds of elements still get inline colors: the box of a rich-text editor, elements around it that have a style of their own, elements whose own style uses `!important`, and anything past 500 different color combinations on one page.
+- A page that asks the browser for an element's computed color gets the theme's color.
+- A page that redraws itself whenever any attribute changes can keep redrawing, which costs processor time. Turn the theme off for that site.
+- A page that waits for a color fade to finish before doing something may wait forever. Other fades aren't affected.
 - Colors a site changes by script without touching the page's elements (CSS rules inserted directly, a checkbox unchecked by code) show once you move the mouse over them.
 - When one element's state recolors a different one (`.on ~ .panel`), it's missed if the site loads that CSS from another domain.
 - The first page after starting the browser can flash briefly.

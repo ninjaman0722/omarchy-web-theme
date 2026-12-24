@@ -1,7 +1,7 @@
 // Regression tests from the Gemini Neon audit. Each case is a bug that once
 // shipped; all should print PASS. Usage: node test/regressions.mjs
-import { spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${
   `--user-data-dir=${mkdtempSync(join(tmpdir(), 'owt-reg-'))}`, `--load-extension=${ext}`,
   `--disable-extensions-except=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch',
   '--no-first-run', '--window-size=1200,900', 'about:blank'], { stdio: 'ignore' });
+process.on('exit', () => browser.kill()); // also after a crash: the next run would talk to this browser
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function connect(url) {
@@ -84,11 +85,38 @@ const pages = {
   srcdoc: `<body style="${L}"><iframe id=f srcdoc="<body style='background:#fff;color:#111'><p>in frame</p>"></iframe>`,
   tframe: `<body style="background:#cf222e;color:#fff"><iframe id=f src="/tinner"></iframe>`,
   tinner: `<body><p>widget</p>`,
-  logo: `<body style="${L}"><img id=l><img id=ph><script>document.getElementById('l').src=${blackPng};</script>`,
+  logo: `<body style="${L}"><img id=l><img id=ph><img id=col><script>document.getElementById('l').src=${blackPng};for(const [id,opaque] of [['ph',1],['col',0]]){const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');if(opaque){x.fillStyle='#222';x.fillRect(0,0,120,30)}x.fillStyle='#a01020';x.fillRect(10,5,60,20);document.getElementById(id).src=c.toDataURL()}</script>`,
   unsib: `<style>.on ~ #p{background:#fffbe6}</style><body style="${L}"><div id=t class=on>t</div><div id=p>panel</div>`,
   filt: `<body style="${L}"><img id=l style="filter:invert(1) sepia(1)"><script>document.getElementById('l').src=${blackPng};</script>`,
   copytr: `<body style="${L}"><p id=c style="transition:color 1s">copy text</p>`,
   theme: `<body style="${L}"><a id=a style="color:#cf222e">r</a><a id=y style="color:#b58900">y</a><a id=b style="color:#0969da">b</a><a id=g style="color:#1a7f37">g</a><a id=c style="color:#0e8a8a">c</a><a id=m style="color:#a626a4">m</a><div id=card style="background:#f6f8fa">card</div>`,
+  // 0.3.0
+  paste: `<body style="${L}"><p id=out>plain page <a href=#>text</a></p><div id=e contenteditable><p id=a>alpha <b>bold</b> text</p><p id=z>zed</p></div>`,
+  pastecss: `<style>.box{background:#fafafa;color:#222;padding:9px}</style><body style="${L}"><div class=box><div id=e contenteditable><p id=a>alpha <b>bold</b> text</p><p id=z>zed</p></div></div>`,
+  fade: `<style>#m{position:fixed;inset:0;background:rgba(0,0,0,.5);transition:opacity .3s}#m.closing{opacity:0}</style><body style="${L}"><button id=b>under</button><div id=m>modal</div><script>window.log=[];m.addEventListener('transitionend',()=>{log.push('end');m.remove()});m.addEventListener('transitioncancel',()=>log.push('cancel'));b.onclick=()=>log.push('clicked')</script>`,
+  fadeall: `<style>#m{position:fixed;inset:0;background:rgba(0,0,0,.5);transition:all .3s}#m{clip-path:inset(0);display:block}#m.closing{clip-path:inset(50%);opacity:0}</style><body style="${L}"><button id=b>under</button><x-m id=m>modal</x-m><script>window.log=[];m.addEventListener('transitionend',(e)=>{log.push('end '+e.propertyName)});m.addEventListener('transitioncancel',(e)=>log.push('cancel '+e.propertyName))</script>`,
+  timing: `<style>#d{transition:color .1s,opacity 5s}</style><body style="${L}"><div id=d>x</div>`,
+  longhand: `<body style="${L}"><div id=d style="transition-duration:.4s">x</div>`,
+  varbg: `<style>:root{--card:#1a73e8;--line:#c00}</style><body style="${L}"><div id=c style="background:var(--card);border:3px solid var(--line);color:#fff;padding:9px">card</div><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<div id=s style="background:var(--card);padding:9px">in shadow</div>'</script>`,
+  island: `<body style="${L}"><div id=e contenteditable><p>Hi <span contenteditable=false class=m style="background:#eef">@bob</span> ok</p><figure contenteditable=false><i>pic</i><figcaption contenteditable=true>cap</figcaption></figure></div>`,
+  readdom: `<body style="${L}"><div id=post><p>Hello <a href=#>link</a></p></div><div id=ed contenteditable></div><svg id=s width=50 height=50><rect width=50 height=50 fill="#ff8800"/></svg><button id=k style="background-color:#ff0000">k</button><div id=l><p style="background:#f0f0f0">one</p></div><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<p>shadow</p>'</script>`,
+  guard: `<body style="${L}"><p id=g style="color:#123456">x</p><script>n=0;o='color:#123456';new MutationObserver(()=>{if(g.getAttribute('style')!==o){n++;g.setAttribute('style',o)}}).observe(g,{attributes:true})</script>`,
+  lastsheet: `<style>p::before{content:"x";color:red}</style><body style="${L}"><p>x</p><div id=d>d</div>`,
+  replaced: `<style>#d{background:#eee}</style><body style="${L}"><div id=d>x</div>`,
+  layered: `<style>@layer site{#d{background:#fffbe6 !important;color:#111 !important}}</style><body style="${L}"><div id=d>x</div>`,
+  manycolors: `<body style="${L}">${Array.from({ length: 900 }, (_, i) => `<i style="box-shadow:0 ${i % 30}px ${1 + (i / 30 | 0)}px rgba(0,0,0,.2)">x</i>`).join('')}<b id=last style="background:#eee">last</b>`,
+  shcopy: `<body style="${L}"><div id=h></div><div id=t contenteditable>t</div><script>h.attachShadow({mode:'open'}).innerHTML='<p id=p style="color:#222">shadow <b>text</b> here</p>';addEventListener('paste',e=>{window.got=e.clipboardData.getData('text/html')})</script>`,
+  cardfade: `<style>my-card{display:block;padding:20px;background:#fff;transition:background-color .5s,color .5s}my-card.hi{background:#1a73e8;color:#fff}</style><body style="${L}"><my-card id=mc>Card</my-card>`,
+  sprite: `<body style="${L}"><svg style="display:none"><symbol id=cur viewBox="0 0 16 16"><path fill=currentColor d="M0 0h16v16H0z"/></symbol><symbol id=non viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></symbol><symbol id=hard viewBox="0 0 16 16"><path fill="#333" d="M0 0h16v16H0z"/></symbol></svg><div style="background:#ebcb8b;color:#000;padding:10px"><svg id=i1 width=20 height=20><use href="#cur"/></svg></div><div style="padding:10px"><svg id=i2 width=20 height=20 style="fill:#1a7f37"><use href="#non"/></svg> <svg id=i3 width=20 height=20><use href="#hard"/></svg> <svg id=i4 width=20 height=20 style="color:#cf222e"><use href="#cur"/></svg></div>`,
+  badge: `<body style="${L}"><svg id=v width=40 height=28><rect id=bg width=40 height=28 fill="#ff0033"/><path id=play d="M16 8v12l12-6z" fill="#fff"/></svg><svg width=40 height=28><rect id=hole width=40 height=28 fill="#fff"/><path id=glyph d="M9 9h9v9z" fill="#000"/></svg>`,
+  mask: `<body style="${L}"><svg id=v width=40 height=40><mask id=k><rect width=40 height=40 fill="#fff"/></mask><rect id=shape width=40 height=40 fill="#1a73e8" mask="url(#k)"/></svg>`,
+  ring: `<style>#b:focus{outline:3px solid #000}#q{outline:1px solid #e4e4e4}</style><body style="${L}"><button id=b>x</button><p id=q>quiet</p>`,
+  form: `<style>#w{padding:12px;background:#f6f8fa;border:2px solid #ccc}#w:focus-within{border-color:#0969da}.o input:checked+span{background:#1a73e8;color:#fff}.o span{background:#eee}</style><body style="${L}"><div id=w><input id=n></div><p><label class=o><input type=radio name=g id=r1 checked><span id=s1>A</span></label> <label class=o><input type=radio name=g><span id=s2>B</span></label> <label class=o><input type=radio name=g><span id=s3>C</span></label></p><p id=away>away</p>${'<i>. </i>'.repeat(500)}`,
+  nested3: `<body style="${L}"><div id=c1 style="background:#f6f8fa;border:1px solid #d0d7de;padding:16px"><div id=c2 style="background:#eaeef2;border:1px solid #d0d7de;padding:12px">x</div></div><button id=red style="background:#cf222e;color:#fff">Delete</button><button id=grn style="background:#1a7f37;color:#fff">Save</button>`,
+  reuse: `<style>#a::before{content:"A";background:#ffffcc;color:#111}</style><body style="${L}"><p id=a>light</p>`,
+  print: `<body style="${L}"><div contenteditable style="font:900 90px sans-serif"><span style="color:#000000">MMMMM</span></div>`,
+  other: `<style>#h:hover{background:#fffbe6}</style><body style="${L}"><h1 id=h>Hello</h1><div contenteditable><b style="color:#00f">y</b></div>`,
+  nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
 };
 const server = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(pages[q.url.slice(1)] || ''); });
 await new Promise((r) => server.listen(0, r));
@@ -125,7 +153,7 @@ check('body color stable on first hover', b0 === b1, `${b0} -> ${b1}`);
 // Text hierarchy: strong >= secondary >= dim in brightness (dark palette).
 await go('text');
 const [st, se, di] = [await cs('#strong', 'color'), await cs('#sec', 'color'), await cs('#dim', 'color')];
-check('dim never outshines secondary', lum(st) >= lum(se) && lum(se) >= lum(di), `${st} / ${se} / ${di}`);
+check('dim never outshines secondary', lum(st) > lum(se) && lum(se) >= lum(di), `${st} / ${se} / ${di}`);
 
 // SVG gradient fills are left alone.
 await go('svg');
@@ -141,10 +169,11 @@ const dark = await cs('#app', 'backgroundColor');
 check('site dark switch keeps base bg', light === dark, `${light} -> ${dark}`);
 
 // Translucent chip inside a card stays visible.
+const tintShift = (under, over) => { const [u, o] = [under, over].map((s) => s.match(/[\d.]+/g).map(Number)); return Math.max(...[0, 1, 2].map((k) => Math.abs(o[k] - u[k]) * (o[3] ?? 1))); };
 await go('chip');
 const chip = await cs('#chip', 'backgroundColor');
 const alpha = Number((chip.match(/rgba\([^)]*,\s*([\d.]+)\)/) || [, 1])[1]);
-check('chip in card visible', alpha > 0.03, `card=${await cs('#card', 'backgroundColor')} chip=${chip}`);
+check('chip in card visible', alpha > 0.03 && tintShift(await cs('#card', 'backgroundColor'), chip) >= 5, `card=${await cs('#card', 'backgroundColor')} chip=${chip}`);
 
 // Scroll-linked CSS variable writes on <html> must not trigger full repaints.
 await go('stylemut');
@@ -305,6 +334,11 @@ const { send, ev } = page;
 const mid = async (s) => page.ev(`(()=>{const r=document.querySelector('${s}').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
 const move = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(250); };
 const cmd = async (c) => { await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F13', commands: [c] }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F13' }); await sleep(200); };
+// The colors really painted in a part of the screen, most common first.
+const colorsIn = async (x, y, width, height) => {
+  const shot = (await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.round(x), y: Math.round(y), width, height, scale: 1 } })).result.data;
+  return new Set(await page.ev(`(async()=>{const i=new Image();i.src='data:image/png;base64,${shot}';await i.decode();const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);const d=x.getImageData(0,0,c.width,c.height).data,m={};for(let k=0;k<d.length;k+=4){const q=d[k]+','+d[k+1]+','+d[k+2];m[q]=(m[q]||0)+1}return Object.keys(m).sort((a,b)=>m[b]-m[a])})()`));
+};
 const RED = 'rgb(191, 97, 106)', FG = 'rgb(216, 222, 233)', BLUE = 'rgb(129, 161, 193)';
 async function t(name, p, fn) {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1100, y: 850 });
@@ -316,7 +350,7 @@ await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'cl
 await t('pressed color shows and ends on release', 'active', async () => { const [x, y] = await mid('#b'); await move(x, y); await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await sleep(250); const v = await cs('#b', 'backgroundColor'); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); await sleep(250); const w = await cs('#b', 'backgroundColor'); return [v === RED && w !== RED, `pressed=${v} released=${w}`]; });
 await t('closed shadow root themed', 'closed', async () => { const v = await ev(`getComputedStyle(sr.getElementById('p')).backgroundColor`); return [v !== 'rgb(255, 255, 255)', v]; });
 await t('::before in shadow root themed', 'shpseudo', async () => { const v = await ev(`getComputedStyle(document.getElementById('h').shadowRoot.getElementById('p'),'::before').backgroundColor`); return [v !== 'rgb(255, 255, 204)', v]; });
-await t('colored editor text repainted, HTML untouched', 'edcolor', async () => { const h = await ev(`document.getElementById('e').innerHTML`); const hl = await ev(`[...CSS.highlights.keys()].length`); await send('Page.captureScreenshot'); const v = await cs('#s', 'color'); return [(v !== 'rgb(0, 0, 0)' || hl > 0) && !/216|owt/.test(h), `color=${v} highlights=${hl} html=${h}`]; });
+await t('colored editor text repainted, HTML untouched', 'edcolor', async () => { const h = await ev(`document.getElementById('e').innerHTML`); const hl = await ev(`[...CSS.highlights.keys()].length`); await send('Page.captureScreenshot'); const v = await cs('#s', 'color'); const [x, y] = await mid('#s'); const seen = await colorsIn(x - 60, y - 12, 120, 24); return [hl > 0 && seen.has('216,222,233') && !seen.has('0,0,0') && !/216|owt/.test(h), `color=${v} highlights=${hl} painted=${[...seen].slice(0, 3).join(' ')}`]; });
 await t('joining editor lines writes no theme color', 'edmerge', async () => { await ev(`(()=>{const e=document.getElementById('e');e.focus();getSelection().collapse(document.getElementById('p2').firstChild,0)})()`); await sleep(200); await cmd('deleteBackward'); const h = await ev(`document.getElementById('e').innerHTML`); return [!/216|173|rgb\((?!51|119)/.test(h), h]; });
 await t('joining editor lines, inherited color', 'edplain', async () => { await ev(`(()=>{document.getElementById('e').focus();getSelection().collapse(document.getElementById('p2').firstChild,0)})()`); await sleep(200); await cmd('deleteBackward'); const h = await ev(`document.getElementById('e').innerHTML`); return [!/color/.test(h), h]; });
 await t('designMode document content untouched', 'dmode', async () => { await ev(`document.body.append(document.createElement('hr'))`); await sleep(400); const h = await ev(`document.body.innerHTML`); return [!/style=/.test(h), h.slice(0,200)]; });
@@ -328,18 +362,93 @@ await t(':has() parent', 'has', async () => { await ev(`document.getElementById(
 await t('z-index:-1 layer still painted', 'zneg', async () => { const s = (await send('Page.captureScreenshot', { format: 'png', clip: { x: 200, y: 200, width: 1, height: 1, scale: 1 } })).result.data; const px = await ev(`(async()=>{const i=new Image();i.src='data:image/png;base64,${s}';await i.decode();const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(i,0,0);return [...x.getImageData(0,0,1,1).data].slice(0,3).join()})()`); return [px !== '46,52,64', `pixel ${px}, layer ${await cs('#z', 'backgroundColor')}`]; });
 await t('currentColor icon/border after hover', 'icon', async () => { const a = [await cs('#p', 'fill'), await cs('#q', 'borderTopColor')]; for (const s of ['#b', '#q']) { const [x, y] = await mid(s); await move(x, y); } await move(1100, 850); const b = [await cs('#p', 'fill'), await cs('#q', 'borderTopColor')]; return [a.join() === b.join(), `before ${a.join(' ')} | after ${b.join(' ')}`]; });
 await t('placeholder contrast', 'placeholder', async () => { const f = await cs('#i', 'color', '::placeholder'), b = await cs('#i', 'backgroundColor'); const lum = (s) => { const [r, g, bb] = s.match(/[\d.]+/g).map(Number).map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * bb; }; const c = (Math.max(lum(f), lum(b)) + .05) / (Math.min(lum(f), lum(b)) + .05); return [c >= 3, `${f} on ${b} ${c.toFixed(2)}:1`]; });
-await t('box-shadow outline', 'shadowb', async () => { const v = await cs('#d', 'boxShadow'); return [!v.includes('255, 255, 255'), v]; });
+await t('box-shadow outline', 'shadowb', async () => { const v = await cs('#d', 'boxShadow'); return [!v.includes('255, 255, 255') && !v.includes('208, 215, 222'), v]; });
 await t('system dark/light flips after load', 'scheme', async () => { await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(900); const v = await cs('#d', 'backgroundColor'); await send('Emulation.setEmulatedMedia', { features: [] }); return [v !== 'rgb(34, 34, 34)', v]; });
 await t('srcdoc iframe themed', 'srcdoc', async () => { const v = await ev(`getComputedStyle(document.getElementById('f').contentDocument.body).backgroundColor`); return [v !== 'rgb(255, 255, 255)', v]; });
 await t('see-through iframe stays see-through', 'tframe', async () => { const v = await ev(`(()=>{const d=document.getElementById('f').contentDocument;return getComputedStyle(d.documentElement).backgroundColor+' '+getComputedStyle(d.body).backgroundColor+' text '+getComputedStyle(d.querySelector('p')).color})()`); return [v.startsWith('rgba(0, 0, 0, 0)'), v]; });
-await t('dark logo inverted on a dark theme', 'logo', async () => { const v = await cs('#l', 'filter'); return [v !== 'none', `filter=${v}`]; });
+await t('dark logo inverted on a dark theme', 'logo', async () => { const v = await cs('#l', 'filter'), ph = await cs('#ph', 'filter'), col = await cs('#col', 'filter'); return [v === 'invert(1)' && ph === 'none' && col === 'none', `logo=${v} photo=${ph} colored=${col}`]; });
 await t('pressed color ends when released elsewhere', 'active', async () => { const [x, y] = await mid('#b'); const rest = await cs('#b', 'backgroundColor'); await move(x, y); await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await sleep(200); await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 700, button: 'left', buttons: 1 }); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 900, y: 700, button: 'left', clickCount: 1 }); await sleep(300); const v = await cs('#b', 'backgroundColor'); return [v !== RED, `rest=${rest} after=${v}`]; });
 await t('sibling that stops matching is reset', 'unsib', async () => { const a = await cs('#p', 'backgroundColor'); await ev(`document.getElementById('t').className=''`); await sleep(300); const v = await cs('#p', 'backgroundColor'); return [a !== v && v === 'rgba(0, 0, 0, 0)', `${a} -> ${v}`]; });
 await t("image the site filters itself is left alone", 'filt', async () => { const v = await cs('#l', 'filter'); return [v === 'invert(1) sepia(1)', v]; });
-await t('copying keeps an inline transition', 'copytr', async () => { await ev(`getSelection().selectAllChildren(document.getElementById('c'))`); await cmd('copy'); const v = await ev(`document.getElementById('c').style.transition`), k = await cs('#c', 'color'); return [/color 1s/.test(v) && k === FG, `${v} / ${k}`]; });
+await t('copying keeps an inline transition', 'copytr', async () => { await ev(`getSelection().selectAllChildren(document.getElementById('c'))`); await cmd('copy'); const v = await ev(`document.getElementById('c').style.transition`), k = await cs('#c', 'color'); const d = await cs('#c', 'transitionDuration'); return [/color 1s/.test(v) && d === '1s' && k === FG, `${v} / ${d} / ${k}`]; });
 for (const [name, file] of [['faint accents (Rose Pine)', 'rose-pine'], ['raised = background (Last Horizon)', 'last-horizon'], ['raised = background (Solitude)', 'solitude'], ['faint accents (Catppuccin Latte)', 'catppuccin-latte'], ['faint accents (Flexoki Light)', 'flexoki-light']]) {
   copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
   await t(`theme: ${name}`, 'theme', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'); const cols = []; for (const s of ['#a', '#y', '#b', '#g', '#c', '#m']) cols.push(await cs(s, 'color')); return [card !== bg && cols.every((c) => ctr(c, bg) >= 3 && c !== fg), `bg ${bg} card ${card} worst link ${Math.min(...cols.map((c) => ctr(c, bg))).toFixed(2)}:1, plain-text links ${cols.filter((c) => c === fg).length}`]; });
+}
+
+// --- 0.3.0: Opus + Neon audit of 0.2.2 ---
+copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+await go('text');
+const html = (s) => ev(`document.querySelector('${s}').innerHTML`);
+const drag = async (from, to) => { // text or image drag with the real drag-and-drop machinery
+  let data = null;
+  const on = (e) => { const m = JSON.parse(e.data); if (m.method === 'Input.dragIntercepted') data = m.params.data; };
+  page.ws.addEventListener('message', on);
+  await send('Input.setInterceptDrags', { enabled: true });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0], y: from[1] });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from[0], y: from[1], button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i < 6; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0] + i * 6, y: from[1] + i * 3, button: 'left', buttons: 1 }); await sleep(40); }
+  await sleep(200);
+  if (data && to) for (const type of ['dragEnter', 'dragOver', 'drop']) { await send('Input.dispatchDragEvent', { type, x: to[0], y: to[1], data }); await sleep(60); }
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: (to || from)[0], y: (to || from)[1], button: 'left', clickCount: 1 });
+  await send('Input.setInterceptDrags', { enabled: false });
+  page.ws.removeEventListener('message', on);
+  await sleep(250);
+  return data;
+};
+const selectA = `document.getElementById('e').focus();getSelection().setBaseAndExtent(a.firstChild,0,a.lastChild,3)`;
+for (const p of ['paste', 'pastecss']) for (const how of ['copy', 'cut']) {
+  await t(`${how} and paste in an editor adds no colors (${p})`, p, async () => { await ev(selectA); await sleep(150); await cmd(how); await ev(`getSelection().collapse(z.firstChild,3)`); await cmd('paste'); const h = await html('#e'); return [h.includes('zedalpha <b>bold</b> te') && !/style|owt/.test(h), h]; });
+}
+await t('page text pasted into an editor stays plain', 'paste', async () => { await ev(`getSelection().selectAllChildren(out)`); await cmd('copy'); await ev(`document.getElementById('e').focus();getSelection().collapse(z.firstChild,3)`); await cmd('paste'); const h = await html('#e'); return [/zedplain page <a href="[^"]*#">text<\/a>/.test(h) && !/style|owt/.test(h), h]; });
+await t('page text dropped into an editor carries no theme colors', 'paste', async () => { await ev(`getSelection().selectAllChildren(out)`); const f = await ev(`(r=>[r.x+20,r.y+8])(out.getBoundingClientRect())`), to = await ev(`(r=>[r.x+26,r.y+8])(z.getBoundingClientRect())`); const d = await drag(f, to); const h = await html('#e'); return [!!d && /plain page <a href="[^"]*"[^>]*>text/.test(h) && !/color|owt/.test(h), h]; });
+await t('fade-out finishes and its overlay goes away', 'fade', async () => { await ev(`m.classList.add('closing')`); await sleep(900); const [x, y] = await mid('#b'); await move(x, y); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); const l = await ev(`log.join()`); return [l === 'end,clicked', l]; });
+await t('transition: all keeps its non-color parts', 'fadeall', async () => { await ev(`m.classList.add('closing')`); await sleep(900); const l = await ev(`log.join()`); return [/end clip-path/.test(l) && /end opacity/.test(l) && !/cancel (clip|opac)/.test(l), l]; });
+await t('pausing colors keeps the other durations', 'timing', async () => { await ev(`d.className='x';d.style.opacity='.5'`); await sleep(500); const o = Number(await cs('#d', 'opacity')); return [o > 0.85, `opacity after 0.5 of 5 s: ${o}`]; });
+await t('inline transition-duration survives', 'longhand', async () => { await ev(`d.className='x'`); await sleep(300); const v = await ev(`d.getAttribute('style')`), k = await cs('#d', 'transitionDuration'); return [v === 'transition-duration:.4s' && k === '0.4s', `${v} / ${k}`]; });
+await t('inline var() background and border survive', 'varbg', async () => { const g = async () => [await cs('#c', 'backgroundColor'), await cs('#c', 'borderTopColor'), await ev(`getComputedStyle(h.shadowRoot.getElementById('s')).backgroundColor`)].join(' | '); const a = await g(); for (const s of ['#c', '#h']) await move(...await mid(s)); await move(1100, 850); await ev(`document.body.className='x'`); await sleep(600); const b = await g(); const st = await ev(`c.getAttribute('style')+h.shadowRoot.getElementById('s').getAttribute('style')`); return [a === b && a === [BLUE, RED, BLUE].join(' | ') && (st.match(/var\(/g) || []).length === 3, `${a} -> ${b}`]; });
+await t('non-editable parts of an editor are left alone', 'island', async () => { const h = await html('#e'); return [h === await ev(`(()=>{const x=document.createElement('div');x.innerHTML='<p>Hi <span contenteditable=false class=m style="background:#eef">@bob</span> ok</p><figure contenteditable=false><i>pic</i><figcaption contenteditable=true>cap</figcaption></figure>';return x.innerHTML})()`), h]; });
+await t('pages reading their own HTML get no theme colors', 'readdom', async () => { await ev(`ed.innerHTML=post.innerHTML;l.innerHTML+='<p>two</p>'`); await sleep(400); const v = await ev(`[ed.innerHTML,new XMLSerializer().serializeToString(s),k.style.backgroundColor,l.innerHTML,h.shadowRoot.innerHTML].join(' ~ ')`); return [!/!important|216|235, 203|191, 97/.test(v) && v.startsWith('<p>Hello <a href="#">link</a></p> ~') && v.includes('rgb(255, 0, 0)'), v]; });
+await t('page guarding its own style attribute does not loop', 'guard', async () => { await sleep(500); const v = await ev(`n`); return [v < 3, `${v} rewrites`]; });
+await t("rules a page adds to the last stylesheet stay", 'lastsheet', async () => { await ev(`(s=>s.insertRule('#d{width:77px}',s.cssRules.length))(document.styleSheets[document.styleSheets.length-1]);document.body.className='x'`); await sleep(700); const v = await cs('#d', 'width'); return [v === '77px', v]; });
+await t('page replacing its stylesheet list keeps the theme', 'replaced', async () => { const a = await cs('#d', 'backgroundColor'); await ev(`document.adoptedStyleSheets=[new CSSStyleSheet()]`); await sleep(1400); const b = await cs('#d', 'backgroundColor'); return [a === b && a !== 'rgb(238, 238, 238)', `${a} -> ${b}`]; });
+await t("site's !important in a cascade layer is themed", 'layered', async () => { const v = await cs('#d', 'backgroundColor'); return [v === 'rgb(59, 66, 82)', v]; });
+await t('number of generated rules is capped', 'manycolors', async () => { const n = await ev(`new Set([...document.querySelectorAll('[data-owt]')].map(e=>e.dataset.owt)).size`), v = await cs('#last', 'backgroundColor'); return [n <= 500 && v !== 'rgb(238, 238, 238)', `${n} rules, last element ${v}`]; });
+await t('copying inside a shadow root carries no theme colors', 'shcopy', async () => { const [x, y] = await ev(`(r=>[r.x+20,r.y+8])(h.shadowRoot.getElementById('p').getBoundingClientRect())`); for (const n of [1, 2, 3]) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); await sleep(200); await cmd('copy'); await ev(`document.getElementById('t').focus()`); await cmd('paste'); const g = String(await ev(`window.got`)); const k = await ev(`getComputedStyle(document.querySelector('#h').shadowRoot.getElementById('p')).color`); return [g.includes('rgb(34, 34, 34)') && !/216, 222|owt/.test(g) && k === FG, `${k} ${g.slice(-110)}`]; });
+await t('dragged logo is not inverted', 'logo', async () => { const d = await drag(await mid('#l')); const h = (d?.items || []).filter((i) => i.mimeType === 'text/html').map((i) => i.data.replace(/data:image[^"]+/, '..')).join(); await sleep(200); return [/<img/.test(h) && !/invert|owt/.test(h) && await cs('#l', 'filter') === 'invert(1)', h]; });
+await t('custom element with a color transition recovers', 'cardfade', async () => { const a = await cs('#mc', 'backgroundColor'); await ev(`mc.classList.add('hi')`); await sleep(800); const b = await cs('#mc', 'backgroundColor'); await ev(`mc.classList.remove('hi')`); await sleep(800); const k = await cs('#mc', 'backgroundColor'); return [a === k && b === BLUE, `${a} -> ${b} -> ${k}`]; });
+await t('sprite icons follow the place they are used', 'sprite', async () => { const o = []; for (const i of ['i1', 'i2', 'i3', 'i4']) { const [x, y] = await mid('#' + i); o.push([...await colorsIn(x - 2, y - 2, 4, 4)][0]); } return [o.join(' ') === '34,39,48 163,190,140 216,222,233 191,97,106', o.join(' ')]; });
+await t('icon cut-outs stay readable, also after a redo', 'badge', async () => { const g = async () => [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))].map((n) => n.toFixed(1)).join(' '); const play = ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')); const a = await g(), f = await cs('#hole', 'fill'); await ev(`hole.setAttribute('class','x')`); await sleep(300); return [play >= 2.5 && a === await g() && f === await cs('#hole', 'fill'), `${a} | ${f} -> ${await cs('#hole', 'fill')}`]; });
+await t('shapes inside a mask keep their colors', 'mask', async () => { const v = await cs('#k rect', 'fill'); const [x, y] = await mid('#v'); const p = [...await colorsIn(x - 2, y - 2, 4, 4)][0]; return [v === 'rgb(255, 255, 255)' && p === '129,161,193', `${v} painted ${p}`]; });
+await t('focus ring visible, faint outline stays faint', 'ring', async () => { await ev(`b.focus()`); await sleep(250); const bg = await cs('body', 'backgroundColor'), o = ctr(await cs('#b', 'outlineColor'), bg), q = ctr(await cs('#q', 'outlineColor'), bg); return [o >= 3 && q < 3, `ring ${o.toFixed(2)}:1 quiet ${q.toFixed(2)}:1`]; });
+await t(':focus-within shows and ends', 'form', async () => { const a = await cs('#w', 'borderTopColor'); await ev(`document.getElementById('n').focus()`); await sleep(250); const b = await cs('#w', 'borderTopColor'); await ev(`document.activeElement.blur()`); await sleep(250); const k = await cs('#w', 'borderTopColor'); return [a === k && b === BLUE, `${a} -> ${b} -> ${k}`]; });
+await t('only one radio button looks selected', 'form', async () => { await ev(`r1.focus()`); const o = []; for (let i = 0; i < 2; i++) { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }); await sleep(300); o.push((await Promise.all(['#s1', '#s2', '#s3'].map((s) => cs(s, 'backgroundColor')))).map((c) => (c === BLUE ? 'X' : '-')).join('')); } return [o.join() === '-X-,--X', o.join()]; });
+await t('reused rule reaches a new shadow root', 'reuse', async () => { await ev(`(()=>{const d=document.createElement('div');d.id='dyn';d.attachShadow({mode:'open'}).innerHTML='<style>#p::before{content:"A";background:#ffffcc;color:#111}</style><p id=p>s</p>';document.body.append(d)})()`); await sleep(400); const v = await ev(`getComputedStyle(dyn.shadowRoot.getElementById('p'),'::before').backgroundColor`); return [v === 'rgb(59, 66, 82)', v]; });
+await t('hover too close to rest color is nudged', 'nudge', async () => { const a = await cs('#r', 'backgroundColor'); await move(...await mid('#r')); const b = await cs('#r', 'backgroundColor'); await move(1100, 850); return [a !== b && await cs('#r', 'backgroundColor') === a, `${a} -> ${b}`]; });
+await t('colored editor text prints dark', 'print', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'owt-pdf-'));
+  writeFileSync(join(dir, 'p.pdf'), Buffer.from((await send('Page.printToPDF', { printBackground: true })).result.data, 'base64'));
+  try { execFileSync('pdftoppm', ['-r', '50', '-singlefile', join(dir, 'p.pdf'), join(dir, 'p')]); } catch { return [true, 'SKIPPED: needs pdftoppm (poppler)']; }
+  const b = readFileSync(join(dir, 'p.ppm')); let dark = 0, pale = 0;
+  for (let i = b.indexOf('255\n') + 4; i < b.length; i += 3) { if (b[i] < 40 && b[i + 2] < 40) dark++; else if (b[i] === 216 && b[i + 1] === 222) pale++; }
+  await sleep(400);
+  return [dark > 300 && pale === 0 && await cs('body', 'backgroundColor') === 'rgb(46, 52, 64)', `dark ${dark} pale ${pale}`];
+});
+await t('site turned off in another tab is untouched, and comes back', 'other', async () => {
+  let sw = null;
+  for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) { const k = connect(w.webSocketDebuggerUrl); if (await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme') { sw = k; break; } k.ws.close(); }
+  const look = async () => `${await cs('body', 'backgroundColor')} ${await cs('#h', 'color')}`;
+  const set = async (list) => { await sw.ev(`chrome.storage.local.set({disabled:${JSON.stringify(list)}})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); };
+  const a = await look(); await set([await ev(`location.host`)]);
+  await move(...await mid('#h')); await ev(`document.body.className='x'`); await sleep(600);
+  const b = await look(), marks = await ev(`document.querySelectorAll('[data-owt]').length+CSS.highlights.size`);
+  await set([]); await move(1100, 850); const k = await look(); sw.ws.close();
+  return [b === 'rgb(255, 255, 255) rgb(17, 17, 17)' && marks === 0 && a === k, `${a} -> ${b} (${marks} left) -> ${k}`];
+});
+for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], ['catppuccin-latte', 1]]) {
+  copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
+  await t(`nested cards and buttons readable (${file})`, 'nested3', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const g = (s, p) => cs(s, p); const c1 = await g('#c1', 'backgroundColor'), c2 = await g('#c2', 'backgroundColor'), b1 = await g('#c1', 'borderTopColor'); const btn = Math.min(ctr(await g('#red', 'backgroundColor'), await g('#red', 'color')), ctr(await g('#grn', 'backgroundColor'), await g('#grn', 'color'))); return [c1 !== c2 && b1 !== c1 && btn >= 3, `c1 ${c1} c2 ${c2} border ${b1} worst button ${btn.toFixed(2)}:1`]; });
+  if (light) await t(`icon cut-outs readable (${file})`, 'badge', async () => { const v = [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))]; return [Math.min(...v) >= 2.5, v.map((n) => n.toFixed(2)).join(' ')]; });
 }
 
 page.ws.close(); server.close(); browser.kill();

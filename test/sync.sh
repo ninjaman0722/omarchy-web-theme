@@ -24,8 +24,17 @@ ok "upgrade replaces and removes our own files" '[ $rc = 0 ] && cmp -s "$S/conte
 echo mine > "$D/notes.txt"; echo mine > "$D/extra.js"; echo "// v3" >> "$S/content.js"; run; rc=$?
 ok "unrelated files are kept" '[ $rc = 0 ] && [ -f "$D/notes.txt" ] && [ -f "$D/extra.js" ] && cmp -s "$S/content.js" "$D/content.js"'
 
+# Killed halfway through an upgrade (at the third file put in place), and the
+# next start already brings a newer version.
+fresh; run; mkdir "$H/bin"
+for f in content.js background.js browser-manifest.json; do echo >> "$S/$f"; done
+printf '#!/bin/sh\necho x >> "%s"\n[ $(wc -l < "%s") -lt 3 ] || { kill -9 $PPID; exit 1; }\nexec "%s" "$@"\n' "$H/n" "$H/n" "$(command -v mv)" > "$H/bin/mv"; chmod +x "$H/bin/mv"
+PATH="$H/bin:$PATH" sh "$script" "$S" "$D" "$P" >/dev/null 2>&1; killed=$?
+for f in content.js background.js browser-manifest.json; do echo >> "$S/$f"; done; run; rc=$?
+ok "interrupted upgrade is picked up by a later version" '[ $killed = 137 ] && [ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && cmp -s "$S/background.js" "$D/background.js" && cmp -s "$S/browser-manifest.json" "$D/manifest.json"'
+
 for c in 1b9a361 935bb74 d857b66; do
-  git -C "$here" cat-file -e $c 2>/dev/null || continue # shallow clone
+  git -C "$here" cat-file -e $c 2>/dev/null || { echo "SKIP  upgrade from published $c (not in this clone)"; continue; }
   fresh; mkdir -p "$D"
   for f in content.js background.js; do git -C "$here" show $c:extension/$f > "$D/$f"; done
   git -C "$here" show $c:extension/browser-manifest.json > "$D/manifest.json" 2>/dev/null || git -C "$here" show $c:extension/manifest.json > "$D/manifest.json"
