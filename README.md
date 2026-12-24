@@ -6,7 +6,7 @@ Repaints every website with your current Omarchy theme, and follows you when you
 
 It has two parts:
 
-- **A browser extension** (`extension/`) for Chrome, Brave, Chromium and other Chromium browsers. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
+- **A browser extension** (`extension/`) for Chromium and Brave, and optionally Google Chrome. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
 - **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
 
 ## Install
@@ -19,9 +19,9 @@ Then restart your browser when the notification asks for it. That's all for **Ch
 
 Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser to get the new version.
 
-### Google Chrome and other browsers
+### Google Chrome
 
-Google Chrome ignores that line, and other Chromium browsers haven't been tested with it. The same goes if the plugin found something unexpected in your flags file and left it alone (the shell's log says so). Load the extension by hand, once:
+Optional: the extension also works in Google Chrome, but Chrome ignores that line, so there you load it by hand, once. If you have Chrome, a notification links here. The same steps should work in other Chromium browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
 
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
@@ -55,7 +55,7 @@ To keep the plugin but not have it in one browser, take the entry out of that br
 - Small icons and logos from the site itself are read so they can be repainted. They normally come from the browser's cache; if not, the site is asked for them again. If the site redirects that request, for example to another server, it's not followed and the icon keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed, and if so takes its entry out again.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed, and if so takes its entry out again. If Google Chrome is installed, it shows one notification that links to the steps above; it doesn't change anything of Chrome's.
 
 ## Known limits
 

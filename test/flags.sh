@@ -8,6 +8,7 @@ failed=0
 ok() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; failed=1; fi; }
 mkdir "$T/bin"
 printf '#!/bin/sh\necho "$*" >> "$NOTES"\n' > "$T/bin/omarchy-notification-send"
+printf '#!/bin/sh\n' > "$T/bin/omarchy-notification-wait"
 for b in chromium brave brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
 chmod +x "$T/bin/"*
 fresh() {
@@ -15,7 +16,9 @@ fresh() {
   mkdir -p "$C" "$E" "$G"; echo '{}' > "$E/manifest.json"; : > "$NOTES"; export NOTES
   F=$C/chromium-flags.conf
 }
-add() { e=$(PATH="$T/bin:$PATH" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
+# Without the real Chrome, if this machine has it.
+mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat; do ln -s "$(command -v $c)" "$T/tools/$c"; done
+add() { e=$(PATH="$T/bin:$T/tools" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
 remove() { e=$(WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
 conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
 
@@ -60,6 +63,11 @@ fresh; conf '--load-extension=/a/one' > "$F"; rm "$E/manifest.json"; cp "$F" "$H
 ok "nothing added without an installed extension" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
 fresh; mkdir -p "$H/sp ace/omarchy-web-theme"; mv "$E" "$H/sp ace/omarchy-web-theme/"; E="$H/sp ace/omarchy-web-theme/extension"; conf '--load-extension=/a/one' > "$F"; cp "$F" "$H/before"; add
 ok "folder name a flags file can't hold" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
+printf '#!/bin/sh\n' > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/google-chrome-stable"
+fresh; add; add
+ok "only Chrome: one notification that opens the steps" '[ $rc = 0 ] && [ "$(cat "$NOTES")" = "Web Theme in Google Chrome Chrome needs a few steps by hand. Click to see them. --exec xdg-open https://github.com/ninjaman0722/omarchy-web-theme#google-chrome" ]'
+fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/chrome-flags.conf"; cp "$F" "$H/before"; add
+ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "Restart Chromium to" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED

@@ -13,11 +13,14 @@
 # - remove: does nothing if the plugin folder still exists a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
+# - Google Chrome ignores that line. If it's installed, one notification links
+#   to the steps for loading the extension by hand.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
 names='chromium brave brave-origin' # the ones this was tested with
 flag='--load-extension='
+chrome_steps='https://github.com/ninjaman0722/omarchy-web-theme#google-chrome'
 
 warn() { echo "browser-flags: $*" >&2; }
 die() { warn "$*"; exit 1; }
@@ -84,6 +87,14 @@ change() { # mode, file. Status: 0 changed, 3 nothing to do, 1 left alone
   return 1
 }
 
+noted() { [ -e "$record" ] && grep -Fxq -e "$1" -- "$record"; }
+note() { echo "$1" >> "$record" || die "could not write $record"; }
+notify() { # headline, text, and what a click runs
+  # Sent only once, so not before the shell can show it (it may just be starting).
+  omarchy-notification-wait 30
+  omarchy-notification-send "$@" || warn "$1: $2"
+}
+
 add() {
   own=${ext%/extension}
   record=$own/.browsers
@@ -96,21 +107,20 @@ add() {
   for n in $names; do
     f=$conf/$n-flags.conf
     [ -e "$f" ] || continue
-    if [ -e "$record" ] && grep -Fxq -e "$n" -- "$record"; then continue; fi
+    if noted "$n"; then continue; fi
     change add "$f"; r=$?
     [ $r -ne 1 ] || continue
-    echo "$n" >> "$record" || die "could not write $record"
+    note "$n"
     if [ $r -eq 0 ] && command -v "$n" >/dev/null; then
       case $n in chromium) l=Chromium ;; brave) l=Brave ;; *) l='Brave Origin' ;; esac
       restart="$restart${restart:+ and }$l"
     fi
   done
-  [ -n "$restart" ] || return 0
-  text="Restart $restart to see it."
-  if command -v google-chrome-stable >/dev/null; then
-    text="$text Google Chrome needs a few steps by hand: see the README."
+  [ -z "$restart" ] || notify "Web Theme is installed" "Restart $restart to see it."
+  if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
+    note google-chrome
+    notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to see them." --exec xdg-open "$chrome_steps"
   fi
-  omarchy-notification-send "Web Theme is installed" "$text" || warn "$text"
 }
 
 remove() {
