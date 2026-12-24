@@ -129,6 +129,7 @@ const pages = {
   many: `<body style="${L}">${Array.from({ length: 400 }, (_, i) => `<i style='display:inline-block;width:20px;height:20px;background:url("http://localhost:\${PORT}/n${i}.svg") no-repeat'></i>`).join('')}`,
   heavy: `<body style="${L}"><script>for(let i=0;i<120;i++){const c=document.createElement('canvas');c.width=c.height=250;const x=c.getContext('2d');x.fillStyle='#333';x.fillRect(i,0,120,250);const d=document.createElement('i');d.style.cssText='display:inline-block;width:20px;height:20px;background:url('+c.toDataURL()+') no-repeat 0/20px';document.body.append(d)}</script>`,
   noisy: `<body style="${L}"><script>const c=document.createElement('canvas');c.width=c.height=250;const x=c.getContext('2d'),d=x.createImageData(250,250);for(let i=0;i<d.data.length;i+=4){d.data[i]=d.data[i+1]=d.data[i+2]=40;d.data[i+3]=i%1000<400?0:200+(i*7919>>3)%56}x.putImageData(d,0,0);for(const [id,s] of [['big',3],['small',1]]){const e=document.createElement('i');e.id=id;const u=s===1?c.toDataURL():'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="250" height="250"><filter id="f"><feTurbulence baseFrequency=".9"/><feColorMatrix values="0 0 0 0 .1 0 0 0 0 .1 0 0 0 0 .1 1 1 0 0 .45"/></filter><rect width="150" height="250" filter="url(#f)"/></svg>');e.style.cssText='display:inline-block;width:20px;height:20px;background:url("'+u+'") no-repeat 0/20px';document.body.append(e)}</script>`,
+  hop: `<style>#a{width:20px;height:20px;background:url("/hop.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   own: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   csp: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
@@ -144,6 +145,9 @@ const server = http.createServer((q, s) => {
     s.setHeader('vary', 'Origin');
     const r = { p, cors: !!q.headers.origin, referer: q.headers.referer };
     svgLog.push(r);
+    if (p === 'hop.svg' || p === 'far.svg') s.setHeader('cache-control', 'no-store');
+    if (p === 'far.svg') s.setHeader('access-control-allow-origin', '*');
+    if (p === 'hop.svg') { s.writeHead(302, { location: `http://localhost:${server.address().port}/far.svg` }); s.end(); return; }
     if (r.cors) { busiest = Math.max(busiest, ++busy); setTimeout(() => { busy--; s.end(ICON); }, 60); return; }
   }
   if (p === 'csp') s.setHeader('content-security-policy', "img-src 'self'");
@@ -498,6 +502,9 @@ await uncache(); svgLog.length = 0;
 await t('icons from other servers are not requested by default', 'icons', async () => { await sleep(300); const n = svgLog.filter((r) => r.cors).length, v = await cs('#cross', 'backgroundImage'); return [svgLog.length > 0 && n === 0 && v.includes('/icon.svg'), `${n} extra requests, ${v}`]; });
 await uncache(); svgLog.length = 0;
 await t("the site's own icons are repainted without a second request", 'own', async () => { const v = await cs('#a', 'backgroundImage'), n = svgLog.filter((r) => r.p === 'icon.svg').length; return [v.includes('data:image/png') && n === 1, `${n} request(s), ${v.slice(0, 40)}`]; });
+const hop = async () => { await sleep(500); const far = svgLog.filter((r) => r.p === 'far.svg').length, again = svgLog.filter((r) => r.p === 'hop.svg'), v = await cs('#a', 'backgroundImage'); return [far === 1 && again.length === 2 && !again[1].referer && v.includes('hop.svg'), `${far} request(s) to the other server (1 is the page's), ${JSON.stringify(again)}, ${v.slice(0, 50)}`]; };
+await uncache(); svgLog.length = 0;
+await t("an icon that redirects to another server isn't followed there", 'hop', hop);
 await t('setting applies to open tabs, both ways', 'icons', async () => { const g = async () => (await cs('#cross', 'backgroundImage')).includes('data:image/png'); const a = await g(); await crossIcons(true); await sleep(900); const b = await g(); await crossIcons(false); await sleep(900); const k = await g(); return [!a && b && !k, [a, b, k].join()]; });
 await crossIcons(true);
 await uncache(); svgLog.length = 0;

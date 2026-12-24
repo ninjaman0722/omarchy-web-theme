@@ -356,14 +356,16 @@
   // ---------- icons that are images ----------
   // Small see-through images in one tone (icons), or with one dark or light
   // tone besides their colors (logos with lettering), are repainted.
-  // Images from the page's own server (and data: ones) are loaded the way the
-  // page loaded them, which the browser answers from memory. Reading one from
-  // another server takes a new request that names this site, so that only
-  // happens if the user turned it on (crossIcons, toolbar button's menu).
+  // Images from the page's own server are read from the browser's cache if it
+  // has them, and never through a redirect, which could lead to another server.
+  // Reading one from another server takes a new request that names this site,
+  // so that only happens if the user turned it on (crossIcons, toolbar
+  // button's menu). No request carries the page's address.
   const ICON_MAX = 256;            // pixels of the image file, per side
   const ICONS = 300;               // images looked at per page
   const LOADING = 6;               // at the same time
   const ICON_BYTES = 8 * 1024 ** 2; // kept: decoded images and repainted copies
+  const FILE_MAX = 256 * 1024;     // bytes, of an image file
   const URL_MAX = 64 * 1024;       // characters, of a data: URL: the page's, or ours (each color rule has its own copy)
   // Past any of these limits an image keeps its own colors.
   const icons = new Map();    // url -> { img, ink, mixed, painted, waiting }
@@ -388,7 +390,7 @@
         // Turned off, or refused, while waiting: try again if that changes.
         if (cross && (!crossIcons || refused.has(host))) { icons.delete(url); return false; }
         const img = new Image();
-        if (cross) { img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; }
+        const stop = new AbortController();
         const done = (ok) => {
           if (!e.waiting) return;
           clearTimeout(timer);
@@ -400,16 +402,34 @@
           if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, 'single'));
           loadNext();
         };
-        const timer = setTimeout(() => { done(false); img.src = ''; }, 10000);
+        const timer = setTimeout(() => { done(false); stop.abort(); img.src = ''; }, 10000);
         img.onload = () => done(true);
         img.onerror = () => done(false);
-        img.src = url;
+        if (data) img.src = url;
+        else readImage(url, cross, stop.signal).then((src) => { if (e.waiting) img.src = src; }).catch(() => done(false));
         return true;
       });
       loadNext();
     }
     e.waiting?.add(el);
     return e.ink ? e : null;
+  }
+
+  // An image file as a data: URL, so that showing it makes no request.
+  async function readImage(url, cross, signal) {
+    const r = await fetch(url, {
+      signal, referrerPolicy: 'no-referrer', cache: 'force-cache',
+      ...(cross ? { mode: 'cors', credentials: 'omit' } : { mode: 'same-origin', credentials: 'same-origin', redirect: 'error' }),
+    });
+    if (!r.ok || +r.headers.get('content-length') > FILE_MAX) { r.body?.cancel(); throw Error('no image'); }
+    const blob = await r.blob();
+    if (blob.size > FILE_MAX) throw Error('too large');
+    return new Promise((ok, no) => {
+      const f = new FileReader();
+      f.onload = () => ok(f.result);
+      f.onerror = no;
+      f.readAsDataURL(blob);
+    });
   }
 
   function loadNext() {
