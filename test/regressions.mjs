@@ -126,14 +126,26 @@ const pages = {
   darkbadge: `<body style="margin:0;background:#0f0f0f;color:#f1f1f1"><svg id=v width=100 height=28><path id=bg d="M0 0h40v28H0z" fill="#ff0033"/><path id=play d="M16 8v12l12-6z" fill="#fff"/><path id=word d="M50 8h30v12H50z" fill="#fff"/></svg>`,
   backing: `<body style="${L}"><svg width=40 height=40><rect id=bk width=40 height=40 fill="#fff"/><path id=st d="M8 8L30 30" stroke="#111" stroke-width=3 fill=none /></svg>`,
   icons: `<style>.i{width:20px;height:20px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath fill='%23444746' d='M2 2h16v6H2z'/%3E%3C/svg%3E") no-repeat 50%}#p::before{content:"";display:inline-block;width:20px;height:20px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath fill='%23444746' d='M2 2h16v6H2z'/%3E%3C/svg%3E") no-repeat}#pat{width:200px;height:60px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath fill='%23444746' d='M2 2h16v6H2z'/%3E%3C/svg%3E")}#msk{width:20px;height:20px;background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath fill='%23444746' d='M2 2h16v6H2z'/%3E%3C/svg%3E")}#cross{width:20px;height:20px;background:url("http://localhost:\${PORT}/icon.svg") no-repeat}#no{width:20px;height:20px;background:url("http://localhost:\${PORT}/refuse.svg") no-repeat}</style><body style="${L}"><div class=i id=a></div><p id=p>x</p><div id=pat></div><div id=msk></div><div id=cross></div><div id=no></div><img id=mix><img id=phot><script>for(const [id,see] of [['mix',1],['phot',0]]){const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');if(!see){x.fillStyle='#fff';x.fillRect(0,0,120,30)}x.fillStyle='#ea4335';x.fillRect(4,4,30,22);x.fillStyle='#1f1f1f';x.fillRect(50,8,50,14);document.getElementById(id).src=c.toDataURL()}</script>`,
+  many: `<body style="${L}">${Array.from({ length: 400 }, (_, i) => `<i style='display:inline-block;width:20px;height:20px;background:url("http://localhost:\${PORT}/n${i}.svg") no-repeat'></i>`).join('')}`,
+  heavy: `<body style="${L}"><script>for(let i=0;i<120;i++){const c=document.createElement('canvas');c.width=c.height=250;const x=c.getContext('2d');x.fillStyle='#333';x.fillRect(i,0,120,250);const d=document.createElement('i');d.style.cssText='display:inline-block;width:20px;height:20px;background:url('+c.toDataURL()+') no-repeat 0/20px';document.body.append(d)}</script>`,
+  noisy: `<body style="${L}"><script>const c=document.createElement('canvas');c.width=c.height=250;const x=c.getContext('2d'),d=x.createImageData(250,250);for(let i=0;i<d.data.length;i+=4){d.data[i]=d.data[i+1]=d.data[i+2]=40;d.data[i+3]=i%1000<400?0:200+(i*7919>>3)%56}x.putImageData(d,0,0);for(const [id,s] of [['big',3],['small',1]]){const e=document.createElement('i');e.id=id;const u=s===1?c.toDataURL():'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="250" height="250"><filter id="f"><feTurbulence baseFrequency=".9"/><feColorMatrix values="0 0 0 0 .1 0 0 0 0 .1 0 0 0 0 .1 1 1 0 0 .45"/></filter><rect width="150" height="250" filter="url(#f)"/></svg>');e.style.cssText='display:inline-block;width:20px;height:20px;background:url("'+u+'") no-repeat 0/20px';document.body.append(e)}</script>`,
+  own: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   csp: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
+const svgLog = []; let busy = 0, busiest = 0; // requests for icons
 const server = http.createServer((q, s) => {
   const p = q.url.slice(1), svg = p.endsWith('.svg');
   s.setHeader('content-type', svg ? 'image/svg+xml' : 'text/html');
-  if (p === 'icon.svg') s.setHeader('access-control-allow-origin', '*');
+  if (/^(icon|n\d+)\.svg/.test(p)) s.setHeader('access-control-allow-origin', '*');
+  if (svg) {
+    s.setHeader('cache-control', 'max-age=600');
+    s.setHeader('vary', 'Origin');
+    const r = { p, cors: !!q.headers.origin, referer: q.headers.referer };
+    svgLog.push(r);
+    if (r.cors) { busiest = Math.max(busiest, ++busy); setTimeout(() => { busy--; s.end(ICON); }, 60); return; }
+  }
   if (p === 'csp') s.setHeader('content-security-policy', "img-src 'self'");
   s.end(svg ? ICON : (pages[p] || '').replaceAll('${PORT}', server.address().port));
 });
@@ -472,10 +484,33 @@ await t("text moved inside an editor keeps its author's colors", 'move', async (
 await t('text dropped from another window adds no colors', 'pastecss', async () => { const [x, y] = await ev(`(r=>[r.x+10,r.y+8])(z.getBoundingClientRect())`); const data = { items: [{ mimeType: 'text/html', data: '<span style="color:rgb(34, 34, 34);background-color:rgb(250, 250, 250)">dropped</span>' }], dragOperationsMask: 1 }; for (const type of ['dragEnter', 'dragOver', 'drop']) { await send('Input.dispatchDragEvent', { type, x, y, data }); await sleep(60); } await sleep(200); const h = await html('#z'); return [h.includes('dropped') && !/style|owt/.test(h), h]; });
 await t('joining lines saves no editor background', 'join', async () => { await ev(`document.getElementById('e').focus();getSelection().collapse(z.firstChild,0);document.execCommand('delete')`); const h = await html('#e'); return [h.includes('onetwo') && !/style/.test(h), h]; });
 await t('past the rule cap, existing rules are still shared', 'capped', async () => { await ev(`document.body.append(Object.assign(document.createElement('p'),{id:'two',textContent:'y'}))`); await sleep(400); const v = await ev(`[one,two].map(e=>e.getAttribute('data-owt')+'/'+e.getAttribute('style')).join()`); return [/^(\d+)\/null,\1\/null$/.test(v), v]; });
+const worker = async (expr) => {
+  for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) {
+    const k = connect(w.webSocketDebuggerUrl);
+    const ours = await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme', v = ours && await k.ev(expr);
+    k.ws.close();
+    if (ours) return v;
+  }
+};
+const uncache = () => send('Network.clearBrowserCache');
+const crossIcons = (on) => worker(`chrome.storage.local.set({crossIcons:${on}})`);
+await uncache(); svgLog.length = 0;
+await t('icons from other servers are not requested by default', 'icons', async () => { await sleep(300); const n = svgLog.filter((r) => r.cors).length, v = await cs('#cross', 'backgroundImage'); return [svgLog.length > 0 && n === 0 && v.includes('/icon.svg'), `${n} extra requests, ${v}`]; });
+await uncache(); svgLog.length = 0;
+await t("the site's own icons are repainted without a second request", 'own', async () => { const v = await cs('#a', 'backgroundImage'), n = svgLog.filter((r) => r.p === 'icon.svg').length; return [v.includes('data:image/png') && n === 1, `${n} request(s), ${v.slice(0, 40)}`]; });
+await t('setting applies to open tabs, both ways', 'icons', async () => { const g = async () => (await cs('#cross', 'backgroundImage')).includes('data:image/png'); const a = await g(); await crossIcons(true); await sleep(900); const b = await g(); await crossIcons(false); await sleep(900); const k = await g(); return [!a && b && !k, [a, b, k].join()]; });
+await crossIcons(true);
+await uncache(); svgLog.length = 0;
+await t('requests to other servers carry no page address', 'icons', async () => { const r = svgLog.filter((r) => r.cors); return [r.length > 0 && r.every((x) => !x.referer), JSON.stringify(r)]; });
+svgLog.length = 0; busiest = 0;
+await t('icon requests are limited, at once and in total', 'many', async () => { await sleep(5000); const n = svgLog.filter((r) => r.cors).length, last = await ev(`getComputedStyle(document.body.lastElementChild).backgroundImage`); return [n === 300 && busiest <= 6 && last.includes('n399.svg'), `${n} requests, ${busiest} at once, last one ${last}`]; });
+await t('memory for icons is limited; the rest keep their colors', 'heavy', async () => { await sleep(1500); const n = await ev(`[...document.querySelectorAll('i')].filter(e=>getComputedStyle(e).backgroundImage!==e.style.backgroundImage).length`); return [n > 10 && n <= 33, `${n} of 120 repainted (250x250, 8 MB)`]; });
 await t('image icons take the theme color', 'icons', async () => { const o = {}; for (const [k, s, dx] of [['bg', '#a', 0], ['mask', '#msk', 0], ['cross', '#cross', 0]]) { const [x, y] = await mid(s); o[k] = [...await colorsIn(x - 4, y - 6, 8, 3)][0]; } const [px, py] = await ev(`(r=>[r.x+6,r.y+8])(p.getBoundingClientRect())`); o.pseudo = (await cs('#p', 'backgroundImage', '::before')).includes('data:image/png'); const v = JSON.stringify(o); return [Object.values(o).slice(0, 3).every((c) => /^(216,222,233|173,181,196)$/.test(c)) && o.pseudo, v]; });
 await t('patterns, photos and refused images keep their colors', 'icons', async () => { const v = [await cs('#pat', 'backgroundImage'), await cs('#no', 'backgroundImage'), await cs('#phot', 'content'), await cs('#phot', 'filter')]; return [v[0].includes('svg+xml') && v[1].includes('refuse.svg') && v[2] === 'normal' && v[3] === 'none', v.map((s) => s.slice(0, 40)).join(' | ')]; });
 await t("a logo's dark lettering is lightened, its colors stay", 'icons', async () => { const [x, y] = await ev(`(r=>[r.x,r.y])(mix.getBoundingClientRect())`); const word = [...await colorsIn(x + 60, y + 12, 20, 5)][0], red = [...await colorsIn(x + 10, y + 10, 10, 8)][0]; return [word === '216,222,233' && red === '234,67,53' && await ev(`mix.width+'x'+mix.height`) === '120x30', `${word} / ${red}`]; });
 await t('page that forbids data: images keeps its icons', 'csp', async () => { await sleep(900); const v = await cs('#a', 'backgroundImage'); return [v.includes('icon.svg'), v]; });
+await t('a repainted copy is never huge', 'noisy', async () => { await sleep(500); const n = await ev(`Math.max(...[big,small].map(e=>{const u=getComputedStyle(e).backgroundImage;return u.includes('data:image/png')&&u!==e.style.backgroundImage?u.length:0}))`); return [n <= 66000, `longest ${n} characters`]; });
+await crossIcons(false);
 await t('pasting and copying never draw an unthemed frame', 'pastecss', async () => {
   // Records what the page looks like when frames are due; the wait makes one due at once.
   await ev(`(()=>{window.bad=0;const look=()=>{if(getComputedStyle(document.body).backgroundColor!=='rgb(46, 52, 64)')bad++};for(const t of ['paste','copy'])document.addEventListener(t,()=>{const u=performance.now()+40;while(performance.now()<u);requestAnimationFrame(()=>{look();requestAnimationFrame(look)})})})()`);

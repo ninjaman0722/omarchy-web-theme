@@ -41,3 +41,22 @@ chrome.action.onClicked.addListener(async (tab) => {
   await chrome.storage.local.set({ disabled });
   chrome.tabs.reload(tab.id);
 });
+
+// Checkbox in the toolbar button's menu, off by default: reading an icon from
+// another server takes a request that names the site being visited. Open tabs
+// follow the setting through chrome.storage.onChanged.
+const MENU = 'cross-icons';
+const menuReady = (async () => {
+  const { crossIcons = false } = await chrome.storage.local.get('crossIcons');
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({
+    id: MENU, type: 'checkbox', checked: crossIcons, contexts: ['action'],
+    title: "Repaint icons from other servers (they see which site you're on)",
+  });
+})();
+chrome.contextMenus.onClicked.addListener(async (info) => {
+  if (info.menuItemId !== MENU) return;
+  await chrome.storage.local.set({ crossIcons: info.checked });
+  await menuReady; // built from the old setting if this click started the worker
+  chrome.contextMenus.update(MENU, { checked: info.checked });
+});

@@ -29,6 +29,7 @@ After `omarchy plugin update`, the shell reloads the plugin, which copies the ne
 ## Use
 
 - Click the toolbar button to turn the theme off or on for the current site. The badge shows `off` while it's off.
+- If a site's icons stay dark (Gmail's do), right-click the toolbar button and turn on **Repaint icons from other servers**. It's off by default because of what those servers get to see: read [Permissions and privacy](#permissions-and-privacy) first.
 
 ## Remove
 
@@ -44,14 +45,15 @@ Nothing else is written.
 
 ## Permissions and privacy
 
-- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner) and `activeTab` (for the toolbar button).
-- It collects nothing and sends nothing about you or the page anywhere. The palette is read from a file in its own folder.
-- The only network requests it makes are for small icons and logos the page already shows: it asks for the same image again, so it can read its colors and repaint it. Requests to another server go without cookies.
+- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner), `activeTab` (for the toolbar button) and `contextMenus` (for the setting in that button's menu).
+- It collects nothing. The palette is read from a file in its own folder.
+- Small icons and logos from the site itself are read so they can be repainted. They're loaded the same way the page loaded them, normally from the browser's memory.
+- With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning. It does nothing after that.
 
 ## Known limits
 
-- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. That takes reading the image: icons from another server are requested a second time, without cookies, and stay as they are if that server doesn't allow it. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
+- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
 - Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
 - Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
 - Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none, except that text moved inside an editor keeps the colors you gave it.

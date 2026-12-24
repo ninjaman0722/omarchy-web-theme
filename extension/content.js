@@ -355,35 +355,78 @@
 
   // ---------- icons that are images ----------
   // Small see-through images in one tone (icons), or with one dark or light
-  // tone besides their colors (logos with lettering), are repainted. Reading
-  // one from another server takes a second request, which that server may
-  // refuse: then the image stays as it is.
-  const ICON_MAX = 256;       // pixels of the image file, per side
+  // tone besides their colors (logos with lettering), are repainted.
+  // Images from the page's own server (and data: ones) are loaded the way the
+  // page loaded them, which the browser answers from memory. Reading one from
+  // another server takes a new request that names this site, so that only
+  // happens if the user turned it on (crossIcons, toolbar button's menu).
+  const ICON_MAX = 256;            // pixels of the image file, per side
+  const ICONS = 300;               // images looked at per page
+  const LOADING = 6;               // at the same time
+  const ICON_BYTES = 8 * 1024 ** 2; // kept: decoded images and repainted copies
+  const URL_MAX = 64 * 1024;       // characters, of a data: URL: the page's, or ours (each color rule has its own copy)
+  // Past any of these limits an image keeps its own colors.
   const icons = new Map();    // url -> { img, ink, mixed, painted, waiting }
   const refused = new Set();  // servers that don't let us read their images
+  const queue = [];           // loads waiting for their turn
+  let loading = 0;
+  let iconBytes = 0;
+  let crossIcons = false;
   let noDataImages = false;   // the page's security policy forbids them
 
   function icon(url, el) {
+    if (url.length > URL_MAX) return null;
+    const data = url.startsWith('data:');
+    const host = data ? '' : new URL(url, location.href).origin;
+    const cross = !data && host !== location.origin;
+    if (cross && !crossIcons) return null;
     let e = icons.get(url);
     if (!e) {
-      const data = url.startsWith('data:');
-      const host = data ? '' : new URL(url, location.href).origin;
-      if (refused.has(host) || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
+      if (refused.has(host) || icons.size >= ICONS || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
       icons.set(url, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
-      const img = new Image();
-      if (!data) img.crossOrigin = 'anonymous';
-      const done = () => { e.waiting.forEach((n) => n.isConnected && schedule(n, 'single')); e.waiting = null; };
-      img.onload = () => { measure(e, img); if (e.ink) done(); else e.waiting = null; };
-      img.onerror = () => { if (!data && host !== location.origin) refused.add(host); e.waiting = null; };
-      img.src = url;
+      queue.push(() => {
+        // Turned off, or refused, while waiting: try again if that changes.
+        if (cross && (!crossIcons || refused.has(host))) { icons.delete(url); return false; }
+        const img = new Image();
+        if (cross) { img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; }
+        const done = (ok) => {
+          if (!e.waiting) return;
+          clearTimeout(timer);
+          const { waiting } = e;
+          e.waiting = null;
+          loading--;
+          if (ok) measure(e, img);
+          else if (cross) refused.add(host);
+          if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, 'single'));
+          loadNext();
+        };
+        const timer = setTimeout(() => { done(false); img.src = ''; }, 10000);
+        img.onload = () => done(true);
+        img.onerror = () => done(false);
+        img.src = url;
+        return true;
+      });
+      loadNext();
     }
     e.waiting?.add(el);
     return e.ink ? e : null;
   }
 
+  function loadNext() {
+    while (loading < LOADING && queue.length) if (queue.shift()()) loading++;
+  }
+
+  // Copies in the previous theme's colors are never used again.
+  function dropPainted() {
+    for (const e of icons.values()) {
+      for (const v of e.painted.values()) iconBytes -= v.length;
+      e.painted.clear();
+    }
+  }
+
   function measure(e, img) {
     const { naturalWidth: w, naturalHeight: h } = img;
-    if (!w || !h || w > ICON_MAX || h > ICON_MAX) return;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX || iconBytes + w * h * 4 > ICON_BYTES) return;
     try {
       const x = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
       x.drawImage(img, 0, 0, 32, 32);
@@ -403,13 +446,16 @@
       if (e.mixed && !(grey.length > all.length * 0.2 && oneTone(grey))) return;
       e.ink = average(e.mixed ? grey : all);
       e.img = img;
+      iconBytes += w * h * 4;
     } catch {} // not ours to read
   }
 
-  // The icon in another color, as a CSS image. SVGs are drawn larger, to stay sharp.
+  // The icon in another color, as a CSS image, or null if there's no room left.
+  // SVGs are drawn larger, to stay sharp.
   function repaint(e, color, density = 1) {
     const key = css(color, 1) + density;
     if (!e.painted.has(key)) {
+      if (iconBytes >= ICON_BYTES) return null;
       const k = e.svg ? 3 : 1;
       const cv = document.createElement('canvas');
       cv.width = e.img.naturalWidth * k; cv.height = e.img.naturalHeight * k;
@@ -426,10 +472,14 @@
         x.fillStyle = css(color, 1);
         x.fillRect(0, 0, cv.width, cv.height);
       }
-      const n = k * density;
-      e.painted.set(key, n === 1 ? `url("${cv.toDataURL()}")` : `image-set(url("${cv.toDataURL()}") ${n}x)`);
+      const n = k * density, url = `url("${cv.toDataURL()}")`;
+      if (iconBytes + url.length > ICON_BYTES) return null;
+      if (url.length > URL_MAX) { e.painted.set(key, ''); return null; }
+      const image = n === 1 ? url : `image-set(${url} ${n}x)`;
+      e.painted.set(key, image);
+      iconBytes += image.length;
     }
-    return e.painted.get(key);
+    return e.painted.get(key) || null;
   }
 
   // The color an icon should get, or null to leave it alone.
@@ -459,7 +509,8 @@
     // Repeated images are patterns, unless there's only room for one.
     if (!/no-repeat/.test(cs.backgroundRepeat) && (w > e.img.naturalWidth * 1.5 || h > e.img.naturalHeight * 1.5)) return null;
     const color = iconColor(e.ink, bg);
-    return color && ['background-image', repaint(e, color, density)];
+    const image = color && repaint(e, color, density);
+    return image && ['background-image', image];
   }
 
   function planImage(el, out) {
@@ -473,7 +524,8 @@
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
     } else if (!noDataImages) {
-      out.push([el, [['content', repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / el.naturalWidth)]], []]);
+      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / el.naturalWidth);
+      if (image) out.push([el, [['content', image]], []]);
     }
   }
 
@@ -1472,6 +1524,7 @@
         if (!next) return;
         lastToml = r.toml;
         P = next;
+        dropPainted();
         fullPass();
       });
     };
@@ -1484,13 +1537,22 @@
   // The worker may have to start up first; the last palette it saved is
   // available sooner. The worker's answer then corrects it if it's stale.
   let started = false;
+  const setCrossIcons = (on) => {
+    if (crossIcons === !!on) return;
+    crossIcons = !!on;
+    if (P) schedule(null, 'full');
+  };
   const begin = (reply) => { if (!started && reply?.toml) { started = true; init(reply); } };
-  chrome.storage.local.get(['toml', 'disabled'], (s) => begin({ toml: s.toml, enabled: !(s.disabled || []).includes(topHost()) }));
+  chrome.storage.local.get(['toml', 'disabled', 'crossIcons'], (s) => {
+    setCrossIcons(s.crossIcons);
+    begin({ toml: s.toml, enabled: !(s.disabled || []).includes(topHost()) });
+  });
+  chrome.storage.onChanged.addListener((ch) => { if (ch.crossIcons) setCrossIcons(ch.crossIcons.newValue); });
   chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (reply) => {
     if (chrome.runtime.lastError) return;
     if (!started) return begin(reply);
     if (!P || !reply?.enabled || reply.toml === lastToml) return;
     const next = buildPalette(reply.toml);
-    if (next) { lastToml = reply.toml; P = next; fullPass(); }
+    if (next) { lastToml = reply.toml; P = next; dropPainted(); fullPass(); }
   });
 })();
