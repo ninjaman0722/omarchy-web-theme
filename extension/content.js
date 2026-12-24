@@ -353,39 +353,128 @@
     out.push([el, [['visibility', 'hidden']], []]);
   }
 
-  // Small, see-through, single-tone images (logos, icons) that would vanish
-  // into the themed background are inverted. Images from other servers can't
-  // be read, so they stay as they are.
-  const inkCache = new Map(); // src -> average color of the opaque pixels, or null
-  function ink(img) {
-    const key = img.currentSrc;
-    if (inkCache.has(key)) return inkCache.get(key);
-    let res = null;
-    try {
-      const c = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
-      c.drawImage(img, 0, 0, 32, 32);
-      const d = c.getImageData(0, 0, 32, 32).data;
-      let n = 0, clearPx = 0, lo = 100, hi = 0;
-      const sum = [0, 0, 0];
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 25) { clearPx++; continue; }
-        if (d[i + 3] < 200) continue;
-        n++;
-        for (let k = 0; k < 3; k++) sum[k] += d[i + k];
-        const l = lstar({ r: d[i], g: d[i + 1], b: d[i + 2] });
-        lo = Math.min(lo, l); hi = Math.max(hi, l);
-      }
-      if (n && clearPx > 100 && hi - lo < 35) res = { r: sum[0] / n, g: sum[1] / n, b: sum[2] / n, a: 1 };
-    } catch {} // tainted: not ours to read
-    inkCache.set(key, res);
-    return res;
+  // ---------- icons that are images ----------
+  // Small see-through images in one tone (icons), or with one dark or light
+  // tone besides their colors (logos with lettering), are repainted. Reading
+  // one from another server takes a second request, which that server may
+  // refuse: then the image stays as it is.
+  const ICON_MAX = 256;       // pixels of the image file, per side
+  const icons = new Map();    // url -> { img, ink, mixed, painted, waiting }
+  const refused = new Set();  // servers that don't let us read their images
+  let noDataImages = false;   // the page's security policy forbids them
+
+  function icon(url, el) {
+    let e = icons.get(url);
+    if (!e) {
+      const data = url.startsWith('data:');
+      const host = data ? '' : new URL(url, location.href).origin;
+      if (refused.has(host) || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
+      icons.set(url, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
+      const img = new Image();
+      if (!data) img.crossOrigin = 'anonymous';
+      const done = () => { e.waiting.forEach((n) => n.isConnected && schedule(n, 'single')); e.waiting = null; };
+      img.onload = () => { measure(e, img); if (e.ink) done(); else e.waiting = null; };
+      img.onerror = () => { if (!data && host !== location.origin) refused.add(host); e.waiting = null; };
+      img.src = url;
+    }
+    e.waiting?.add(el);
+    return e.ink ? e : null;
   }
+
+  function measure(e, img) {
+    const { naturalWidth: w, naturalHeight: h } = img;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX) return;
+    try {
+      const x = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
+      x.drawImage(img, 0, 0, 32, 32);
+      const d = x.getImageData(0, 0, 32, 32).data;
+      let clearPx = 0;
+      const all = [], grey = [];
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 25) clearPx++;
+        if (d[i + 3] < 200) continue;
+        const p = { r: d[i], g: d[i + 1], b: d[i + 2], a: 1 };
+        all.push(p);
+        if (!isChromatic(p)) grey.push(p);
+      }
+      const oneTone = (ps) => { const l = ps.map(lstar); return ps.length > 0 && Math.max(...l) - Math.min(...l) < 35; };
+      if (clearPx <= 100) return;
+      e.mixed = !oneTone(all);
+      if (e.mixed && !(grey.length > all.length * 0.2 && oneTone(grey))) return;
+      e.ink = average(e.mixed ? grey : all);
+      e.img = img;
+    } catch {} // not ours to read
+  }
+
+  // The icon in another color, as a CSS image. SVGs are drawn larger, to stay sharp.
+  function repaint(e, color, density = 1) {
+    const key = css(color, 1) + density;
+    if (!e.painted.has(key)) {
+      const k = e.svg ? 3 : 1;
+      const cv = document.createElement('canvas');
+      cv.width = e.img.naturalWidth * k; cv.height = e.img.naturalHeight * k;
+      const x = cv.getContext('2d');
+      x.drawImage(e.img, 0, 0, cv.width, cv.height);
+      if (e.mixed) {
+        const id = x.getImageData(0, 0, cv.width, cv.height), d = id.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] && !isChromatic({ r: d[i], g: d[i + 1], b: d[i + 2] })) { d[i] = color.r; d[i + 1] = color.g; d[i + 2] = color.b; }
+        }
+        x.putImageData(id, 0, 0);
+      } else {
+        x.globalCompositeOperation = 'source-in';
+        x.fillStyle = css(color, 1);
+        x.fillRect(0, 0, cv.width, cv.height);
+      }
+      const n = k * density;
+      e.painted.set(key, n === 1 ? `url("${cv.toDataURL()}")` : `image-set(url("${cv.toDataURL()}") ${n}x)`);
+    }
+    return e.painted.get(key);
+  }
+
+  // The color an icon should get, or null to leave it alone.
+  function iconColor(ink, bg) {
+    if (bg.image || contrast(ink, bg.orig) < 1.5) return null; // on a picture we may not know about
+    if (isChromatic(ink) && contrast(ink, bg.mapped) >= 2.5) return null;
+    return mapFg(ink, bg.orig, bg.mapped);
+  }
+
+  const smallBox = (w, h) => w > 0 && w <= 240 && h <= 80;
+  const size = (cs) => [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0];
+  const MASKED = (cs) => /url\(/.test(cs.maskImage) && smallBox(...size(cs));
+
+  // A replacement for an element's background-image if that is an icon.
+  function planIcon(cs, el, bg) {
+    if (noDataImages || !cs.backgroundImage.includes('url(')) return null;
+    const m = [...cs.backgroundImage.matchAll(/url\("([^"]+)"\)(?:\s+([\d.]+)(?:dppx|x))?/g)];
+    const set = cs.backgroundImage.startsWith('image-set(');
+    if (!m.length || (m.length > 1 && !set) || cs.backgroundImage.includes('gradient')) return null;
+    // image-set: the one the browser shows on this screen.
+    const byDensity = m.map((x) => [x[1], +(x[2] || 1)]).sort((a, b) => a[1] - b[1]);
+    const [url, density] = byDensity.find((x) => x[1] >= devicePixelRatio) || byDensity.at(-1);
+    const [w, h] = size(cs);
+    if (!url.startsWith('data:') && !smallBox(w, h)) return null; // don't fetch photos twice
+    const e = icon(url, el);
+    if (!e) return null;
+    // Repeated images are patterns, unless there's only room for one.
+    if (!/no-repeat/.test(cs.backgroundRepeat) && (w > e.img.naturalWidth * 1.5 || h > e.img.naturalHeight * 1.5)) return null;
+    const color = iconColor(e.ink, bg);
+    return color && ['background-image', repaint(e, color, density)];
+  }
+
   function planImage(el, out) {
-    if (getComputedStyle(el).filter !== 'none') return; // the site adjusts it itself
+    const cs = getComputedStyle(el), bg = parentEff(el);
+    const back = planIcon(cs, el, bg); // a blank image with an icon behind it
+    if (back) return out.push([el, [back], []]);
+    if (cs.filter !== 'none') return; // the site adjusts it itself
     if (!el.complete || !el.naturalWidth || el.width > 400 || el.height > 200) return;
-    const c = ink(el), bg = parentEff(el);
-    if (!c || isChromatic(c) || contrast(c, bg.mapped) >= 2.5 || contrast(c, bg.orig) < 3) return;
-    out.push([el, [['filter', 'invert(1)']], []]);
+    const e = icon(el.currentSrc, el);
+    if (!e || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
+    if (!e.mixed) {
+      if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
+    } else if (!noDataImages) {
+      out.push([el, [['content', repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / el.naturalWidth)]], []]);
+    }
   }
 
   // Page-colored shapes in an icon that also has other solid shapes are its
@@ -471,6 +560,9 @@
       const other = parse(getComputedStyle(el === document.body ? document.documentElement : document.body || el).backgroundColor);
       if (bg || (el !== document.body && !other && !seeThrough)) writes.push(['background-color', css(P.bg, 1)]);
       eff = { orig: base, mapped: P.bg };
+    } else if (bg && MASKED(cs)) {
+      // An icon cut out of its background color.
+      writes.push(['background-color', css(mapFg(bg, parent.orig, parent.mapped), bg.a)]);
     } else if (bg) {
       const flat = over(bg, parent.orig);
       const mapped = stateful(el, 'bg', cs.backgroundColor, mapSurface(flat, parent, bg.a < TRANSLUCENT));
@@ -493,7 +585,8 @@
       // A photo or picture behind text: it isn't recolored, so text the site
       // made readable against the picture (white on a dark hero) has to keep
       // its own color. Marked here, decided per element below.
-      eff = { ...eff, image: true };
+      const w = planIcon(cs, el, eff);
+      if (w) writes.push(w); else eff = { ...eff, image: true };
     }
     effBg.set(el, eff);
 
@@ -512,13 +605,16 @@
       // are judged against that background, not the element's.
       let peff = eff;
       const pbg = parse(pc.backgroundColor);
-      if (pbg) {
+      if (pbg && MASKED(pc)) {
+        w.push(['background-color', css(mapFg(pbg, eff.orig, eff.mapped), pbg.a)]);
+      } else if (pbg) {
         const flat = over(pbg, eff.orig);
         const o = surfaceOut(mapSurface(flat, eff, pbg.a < TRANSLUCENT), pbg.a, flat, eff.mapped);
         w.push(['background-color', css(o)]);
         peff = { orig: flat, mapped: over(o, eff.mapped) };
       }
       if (pc.backgroundImage.includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
+      else { const icon = planIcon(pc, el, peff); if (icon) w.push(icon); }
       // Inherited pseudo text only needs its own color on its own background.
       const pColor = pc.color === cs.color ? siteColor : pc.color;
       const pfg = parse(pColor);
@@ -1007,7 +1103,16 @@
     els.forEach(clear);
     resume();
     observer?.takeRecords();
-    setTimeout(() => processRoots(els.length > 2000 ? [document.documentElement] : [], { singles: els }));
+    // Back before the next frame is drawn, or the page flashes. (Hidden tabs
+    // draw no frames: the timer covers them.)
+    let timer = 0;
+    const back = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      processRoots(els.length > 2000 ? [document.documentElement] : [], { singles: els });
+    };
+    const frame = requestAnimationFrame(back);
+    timer = setTimeout(back, 200);
   }
 
   // Copying takes computed colors along.
@@ -1049,6 +1154,7 @@
       el.removeAttribute('data-owt');
       for (const p of [...el.style]) if (COLOR_PROP.test(p) && (!ours || ours.has(el.style.getPropertyValue(p)))) el.style.removeProperty(p);
       if (el.localName === 'img' && el.style.filter === 'invert(1)') el.style.removeProperty('filter'); // our logo inversion
+      if (el.localName === 'img' && el.style.content.includes('data:')) el.style.removeProperty('content');
       if (el.getAttribute('style') === '') el.removeAttribute('style');
     }
     if (!off) e.dataTransfer.setData('text/html', body.innerHTML);
@@ -1296,6 +1402,12 @@
     // Stylesheets already requested before we started watching.
     for (const l of document.querySelectorAll('link[rel~="stylesheet" i]')) if (!l.sheet) onSheetLoad(l);
     document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') schedule(e.target, 'single'); }, true);
+    // Repainted icons are data: images, which a page's security policy can forbid.
+    document.addEventListener('securitypolicyviolation', (e) => {
+      if (noDataImages || !e.blockedURI.startsWith('data') || !e.effectiveDirective.startsWith('img-src')) return;
+      noDataImages = true;
+      schedule(null, 'full');
+    });
     // A page that replaces its stylesheet list drops ours, without any event.
     setInterval(() => { if (!off && !document.hidden) adopt(document); }, 1000);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => schedule(null, 'full'));

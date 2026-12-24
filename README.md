@@ -50,7 +50,7 @@ Nothing else is written.
 
 ## Known limits
 
-- Photos, video, canvas and the browser's own tooltips keep their colors. Small single-color logos that would vanish into the background are inverted, but only when the site serves them itself; images from another domain can't be read. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
+- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. That takes reading the image: icons from another server are requested a second time, without cookies, and stay as they are if that server doesn't allow it. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
 - Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
 - Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
 - Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none, except that text moved inside an editor keeps the colors you gave it.
