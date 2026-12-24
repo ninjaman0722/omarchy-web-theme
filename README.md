@@ -60,7 +60,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Small icons and logos from the site itself are read so they can be repainted. They're only taken from the browser's cache, so nothing is requested for this. An icon the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser. If that's Google Chrome, clicking it puts the folder's path on your clipboard and opens Chrome; it doesn't change anything of Chrome's.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome; it doesn't change anything of Chrome's.
 
 ## Known limits
 
@@ -104,7 +104,7 @@ If it's a single icon or button, this helps a lot: right-click it, choose **Insp
 
 ## Dependencies
 
-None to install. The service uses `sh` and coreutils (`cp`, `cmp`, `mv`, `ln`, `readlink`). The tests need Node.js and `chromium`.
+None to install. The service uses `sh`, coreutils, `awk`, `jq`, `wl-copy` and Omarchy's own commands, which all come with Omarchy. The tests need Node.js and `chromium`.
 
 ## Development
 
@@ -116,6 +116,7 @@ The tests load a copy of the extension in headless Chromium with a fixed Nord pa
 node test/smoke.mjs        # pages get repainted, and a palette swap is picked up
 node test/regressions.mjs  # one check per bug fixed so far; all should PASS
 sh test/sync.sh            # the installer only ever touches its own files
+sh test/flags.sh           # the flags files: only our entry is added, and taken out again
 node test/flash.mjs        # how long a page shows its own colors while loading
 node test/sweep.mjs        # 20 large sites, extension off vs on: page errors, load and scroll cost (~5 min, needs network)
 omarchy plugin validate .

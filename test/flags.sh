@@ -87,6 +87,8 @@ isdefault google-chrome.desktop; add; add
 ok "Chrome becomes the default later: its card then, once" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "Google Chrome" "$NOTES"'
 two; isdefault firefox.desktop; add
 ok "another default: a card for each" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium and Brave Origin windows" "$NOTES"'
+two; isdefault google-chrome-beta.desktop; add
+ok "a Chrome we can't open is the default: the others still get their card" 'grep -Fq "close all Chromium and Brave Origin windows" "$NOTES"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED

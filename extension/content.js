@@ -1290,7 +1290,8 @@
   // of a line, Delete at its end, typing over a selection.
   function onInput(e) {
     const [r] = e.getTargetRanges();
-    if (r && r.startContainer !== r.endContainer) onPaste(e);
+    // Ctrl+Shift+Backspace at the start of a line joins too, but reports an empty range.
+    if (r && (r.startContainer !== r.endContainer || (r.collapsed && e.inputType.startsWith('delete')))) onPaste(e);
   }
 
   function watchStates() {
@@ -1425,6 +1426,7 @@
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
       root.addEventListener('beforetoggle', onToggle, true);
       root.addEventListener('load', onImageLoad, true); // nor does load
+      root.addEventListener('beforeinput', onInput, true); // heard outside, it has no ranges
     }
   }
 

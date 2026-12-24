@@ -122,7 +122,7 @@ add() {
   # One card, about the browser that's used. Without a default we know, all.
   default=$(omarchy-cmd-default-browser 2>/dev/null)
   case $default in
-    google-chrome*) restart= ;;
+    google-chrome.desktop) restart= ;;
     chromium.desktop) only=Chromium ;;
     brave-browser.desktop) only=Brave ;;
     brave-origin.desktop) only='Brave Origin' ;;
@@ -130,7 +130,7 @@ add() {
   esac
   case " and $restart and " in *" and ${only:-?} and "*) restart=$only ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
-  case $default in ''|google-chrome*) ;; *) return 0 ;; esac
+  case $default in ''|google-chrome.desktop) ;; *) return 0 ;; esac
   if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
     note google-chrome
     notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to start." --sticky --exec sh "$0" chrome "$ext" "$conf"
