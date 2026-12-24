@@ -77,6 +77,16 @@ PATH="$T/bin:$T/tools" sh "$script" chrome "$E" "$C"
 ok "clicking it copies the folder, shows the steps and opens Chrome" '[ "$(cat "$T/clip")" = "$E" ] && grep -q "chrome://extensions" "$NOTES" && grep -q -e --sticky "$NOTES" && [ -e "$T/opened" ]'
 fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/chrome-flags.conf"; cp "$F" "$H/before"; add
 ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium windows" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
+isdefault() { printf '#!/bin/sh\necho %s\n' "$1" > "$T/bin/omarchy-cmd-default-browser"; chmod +x "$T/bin/omarchy-cmd-default-browser"; }
+two() { fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/brave-origin-flags.conf"; }
+two; isdefault google-chrome.desktop; add
+ok "Chrome is the default: only its card, the others are still set up" '[ $(wc -l < "$NOTES") = 1 ] && grep -Fq "Google Chrome" "$NOTES" && grep -Fq "$E" "$F"'
+two; isdefault brave-origin.desktop; add
+ok "Brave Origin is the default: only its card" '[ $(wc -l < "$NOTES") = 1 ] && grep -Fq "close all Brave Origin windows" "$NOTES" && grep -Fq "$E" "$F"'
+isdefault google-chrome.desktop; add; add
+ok "Chrome becomes the default later: its card then, once" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "Google Chrome" "$NOTES"'
+two; isdefault firefox.desktop; add
+ok "another default: a card for each" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium and Brave Origin windows" "$NOTES"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED

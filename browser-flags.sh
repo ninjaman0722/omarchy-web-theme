@@ -14,7 +14,8 @@
 # - remove: does nothing if the plugin is still there and on a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
-# - Google Chrome ignores that line. If it's installed, one notification offers
+# - Google Chrome ignores that line. If it's the default browser (or we can't
+#   tell which one is), one notification offers
 #   to help with loading the extension by hand; clicking it runs "chrome", which
 #   copies the folder's path, shows the steps and opens Chrome. Chrome doesn't
 #   let other programs open chrome://extensions.
@@ -105,7 +106,7 @@ add() {
   if [ -e "$record" ] || [ -L "$record" ]; then
     [ -f "$record" ] && [ ! -L "$record" ] && private "$record" || die "$record isn't a private file"
   fi
-  restart=
+  restart= only=
   for n in $names; do
     f=$conf/$n-flags.conf
     [ -e "$f" ] || continue
@@ -118,7 +119,18 @@ add() {
       restart="$restart${restart:+ and }$l"
     fi
   done
+  # One card, about the browser that's used. Without a default we know, all.
+  default=$(omarchy-cmd-default-browser 2>/dev/null)
+  case $default in
+    google-chrome*) restart= ;;
+    chromium.desktop) only=Chromium ;;
+    brave-browser.desktop) only=Brave ;;
+    brave-origin.desktop) only='Brave Origin' ;;
+    *) default= ;;
+  esac
+  case " and $restart and " in *" and ${only:-?} and "*) restart=$only ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
+  case $default in ''|google-chrome*) ;; *) return 0 ;; esac
   if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
     note google-chrome
     notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to start." --sticky --exec sh "$0" chrome "$ext" "$conf"
