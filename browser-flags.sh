@@ -3,6 +3,7 @@
 # takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
+#        browser-flags.sh chrome <extension dir> <config dir>
 #
 # Omarchy starts these browsers with the flags in ~/.config/<name>-flags.conf
 # and loads its own extensions through the --load-extension= line there. Our
@@ -13,14 +14,15 @@
 # - remove: does nothing if the plugin is still there and on a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
-# - Google Chrome ignores that line. If it's installed, one notification links
-#   to the steps for loading the extension by hand.
+# - Google Chrome ignores that line. If it's installed, one notification offers
+#   to help with loading the extension by hand; clicking it runs "chrome", which
+#   copies the folder's path, shows the steps and opens Chrome. Chrome doesn't
+#   let other programs open chrome://extensions.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
 names='chromium brave brave-origin' # the ones this was tested with
 flag='--load-extension='
-chrome_steps='https://github.com/ninjaman0722/omarchy-web-theme#google-chrome'
 
 warn() { echo "browser-flags: $*" >&2; }
 die() { warn "$*"; exit 1; }
@@ -89,7 +91,7 @@ change() { # mode, file. Status: 0 changed, 3 nothing to do, 1 left alone
 
 noted() { [ -e "$record" ] && grep -Fxq -e "$1" -- "$record"; }
 note() { echo "$1" >> "$record" || die "could not write $record"; }
-notify() { # headline, text, and what a click runs
+notify() { # headline, text, more options
   # Sent only once, so not before the shell can show it (it may just be starting).
   omarchy-notification-wait 30
   omarchy-notification-send "$@" || warn "$1: $2"
@@ -119,8 +121,16 @@ add() {
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
   if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
     note google-chrome
-    notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to see them." --exec xdg-open "$chrome_steps"
+    notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to start." --sticky --exec sh "$0" chrome "$ext" "$conf"
   fi
+}
+
+chrome() {
+  printf %s "$ext" | wl-copy || die "could not copy $ext"
+  # A card shows two lines.
+  notify "Folder copied. Now, in Chrome:" "1. chrome://extensions, Developer mode on
+2. Load unpacked, Ctrl+L, paste, Enter" --sticky
+  exec google-chrome-stable --new-window
 }
 
 remove() {
@@ -147,6 +157,7 @@ main() {
   case $ext in *[!A-Za-z0-9._/-]*) die "$ext has characters a flags file can't hold; load the extension by hand" ;; esac
   case $1 in
     add) add ;;
+    chrome) chrome ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
     *) die "unknown mode: $1" ;;
   esac

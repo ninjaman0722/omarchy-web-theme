@@ -21,11 +21,14 @@ Open tabs pick up a theme switch the next time you focus them. After `omarchy pl
 
 ### Google Chrome
 
-Optional: the extension also works in Google Chrome, but Chrome ignores that line, so there you load it by hand, once. If you have Chrome, a notification links here. The same steps should work in other Chromium browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
+Optional: the extension also works in Google Chrome, but Chrome ignores that line, so there you load it by hand, once. If you have Chrome, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
 
-1. Open `chrome://extensions`.
+1. Go to `chrome://extensions`. (Chrome doesn't let other programs open that page.)
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked**, press `Ctrl+L`, type `~/.local/share/omarchy-web-theme/extension` and pick it.
+3. Click **Load unpacked**, press `Ctrl+L`, paste the path and press Enter. Without the notification, type `~/.local/share/omarchy-web-theme/extension`.
+4. Confirm the folder.
+
+The same steps should work in other Chromium browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
 
 After an update, click the reload icon on the extension's card there, and reload open tabs.
 
@@ -57,7 +60,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Small icons and logos from the site itself are read so they can be repainted. They're only taken from the browser's cache, so nothing is requested for this. An icon the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. If Google Chrome is installed, it shows one notification that links to the steps above; it doesn't change anything of Chrome's.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. If Google Chrome is installed, it shows one notification. Clicking that puts the folder's path on your clipboard and opens Chrome; it doesn't change anything of Chrome's.
 
 ## Known limits
 

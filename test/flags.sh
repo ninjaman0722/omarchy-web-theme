@@ -71,7 +71,10 @@ fresh; mkdir -p "$H/sp ace/omarchy-web-theme"; mv "$E" "$H/sp ace/omarchy-web-th
 ok "folder name a flags file can't hold" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
 printf '#!/bin/sh\n' > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/google-chrome-stable"
 fresh; add; add
-ok "only Chrome: one notification that opens the steps" '[ $rc = 0 ] && [ "$(cat "$NOTES")" = "Web Theme in Google Chrome Chrome needs a few steps by hand. Click to see them. --exec xdg-open https://github.com/ninjaman0722/omarchy-web-theme#google-chrome" ]'
+ok "only Chrome: one notification that opens the steps" '[ $rc = 0 ] && [ "$(cat "$NOTES")" = "Web Theme in Google Chrome Chrome needs a few steps by hand. Click to start. --sticky --exec sh $script chrome $E $C" ]'
+printf '#!/bin/sh\ncat > "%s"\n' "$T/clip" > "$T/bin/wl-copy"; printf '#!/bin/sh\necho "$*" > "%s"\n' "$T/opened" > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/wl-copy"; : > "$NOTES"
+PATH="$T/bin:$T/tools" sh "$script" chrome "$E" "$C"
+ok "clicking it copies the folder, shows the steps and opens Chrome" '[ "$(cat "$T/clip")" = "$E" ] && grep -q "chrome://extensions" "$NOTES" && grep -q -e --sticky "$NOTES" && [ -e "$T/opened" ]'
 fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/chrome-flags.conf"; cp "$F" "$H/before"; add
 ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium windows" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
