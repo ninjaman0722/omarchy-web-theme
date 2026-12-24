@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function run(withExt, port) {
   const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`,
     `--user-data-dir=${mkdtempSync(join(tmpdir(), 'owt-sweep-'))}`, '--window-size=1500,1000', '--no-first-run', '--mute-audio',
-    ...(withExt ? [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch'] : []),
+    ...(withExt ? [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch'] : ['--disable-extensions']), // the flags file may load the installed one
     'about:blank'], { stdio: 'ignore', detached: true });
   let targets;
   for (let i = 0; i < 50; i++) { try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (targets.some((t) => t.type === 'page')) break; } catch {} await sleep(200); }

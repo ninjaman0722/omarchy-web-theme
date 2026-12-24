@@ -356,8 +356,9 @@
   // ---------- icons that are images ----------
   // Small see-through images in one tone (icons), or with one dark or light
   // tone besides their colors (logos with lettering), are repainted.
-  // Images from the page's own server are read from the browser's cache if it
-  // has them, and never through a redirect, which could lead to another server.
+  // Images from the page's own server are only read from the browser's cache:
+  // some may be asked for once (captchas), and a redirect could lead to another
+  // server.
   // Reading one from another server takes a new request that names this site,
   // so that only happens if the user turned it on (crossIcons, toolbar
   // button's menu). No request carries the page's address.
@@ -381,6 +382,7 @@
   function icon(url, el) {
     if (url.length > URL_MAX) return null;
     const data = url.startsWith('data:');
+    if (!data && !URL.canParse(url, location.href)) return null;
     const host = data ? '' : new URL(url, location.href).origin;
     const cross = !data && host !== location.origin;
     if (cross && !crossIcons) return null;
@@ -388,29 +390,39 @@
     if (!e) {
       if (refused.has(host) || icons.size >= ICONS || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
       icons.set(url, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
-      queue.push(() => {
+      let tries = 0;
+      const load = () => {
         // Turned off, or refused, while waiting: try again if that changes.
         if (cross && (!crossIcons || refused.has(host))) { icons.delete(url); return false; }
         const img = new Image();
         const stop = new AbortController();
-        const done = (ok) => {
-          if (!e.waiting) return;
+        let over = false;
+        const done = (ok, err) => {
+          if (over) return;
+          over = true;
           clearTimeout(timer);
+          if (!ok && !data && !cross && ++tries < 4) {
+            // Not in the cache: the page may still be loading it itself.
+            loading--;
+            setTimeout(() => { queue.push(load); loadNext(); }, 250 * 4 ** tries);
+            return loadNext();
+          }
           const { waiting } = e;
           e.waiting = null;
           loading--;
           if (ok) measure(e, img);
-          else if (cross) refused.add(host);
-          if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, 'single'));
+          else if (cross && err instanceof TypeError) refused.add(host); // not a missing or big file
+          if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, n.tagName === 'IMG' ? 'single' : 'tree'));
           loadNext();
         };
         const timer = setTimeout(() => { done(false); stop.abort(); img.src = ''; }, 10000);
         img.onload = () => done(true);
         img.onerror = () => done(false);
         if (data) img.src = url;
-        else readImage(url, cross, stop.signal).then((src) => { if (e.waiting) img.src = src; }).catch(() => done(false));
+        else readImage(url, cross, stop.signal).then((src) => { if (!over) img.src = src; }).catch((err) => done(false, err));
         return true;
-      });
+      };
+      queue.push(load);
       loadNext();
     }
     e.waiting?.add(el);
@@ -421,7 +433,7 @@
   async function readImage(url, cross, signal) {
     const r = await fetch(url, {
       signal, referrerPolicy: 'no-referrer', cache: 'force-cache',
-      ...(cross ? { mode: 'cors', credentials: 'omit' } : { mode: 'same-origin', credentials: 'same-origin', redirect: 'error' }),
+      ...(cross ? { mode: 'cors', credentials: 'omit' } : { mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'only-if-cached' }),
     });
     if (!r.ok || +r.headers.get('content-length') > FILE_MAX) { r.body?.cancel(); throw Error('no image'); }
     const blob = await r.blob();
@@ -470,12 +482,14 @@
         const l = ps.map(lstar).sort((a, b) => a - b), cut = Math.floor(l.length * 0.03);
         return l.length > 0 && l[l.length - 1 - cut] - l[cut] < 35;
       };
-      if (clearPx <= sw * sh * 0.1) return;
       // Black next to navy is close in tone, but still lettering and a color.
       const share = grey.length / all.length;
       e.mixed = !oneTone(all) || (share > 0.2 && share < 0.8);
+      // Round photos are see-through in the corners only (21%).
+      if (clearPx <= sw * sh * (e.mixed ? 0.25 : 0.1)) return;
       if (e.mixed && !(share > 0.2 && oneTone(grey))) return;
       e.ink = average(e.mixed ? grey : all);
+      if (!e.mixed && share < 0.8 && !isChromatic(e.ink)) return e.ink = null; // navy and red aren't grey
       e.img = img;
       iconBytes += w * h * 4;
     } catch {} // not ours to read
@@ -556,12 +570,16 @@
     if (back) return out.push([el, [back], []]);
     if (cs.filter !== 'none') return; // the site adjusts it itself
     if (!el.complete || !el.naturalWidth || el.width > 400 || el.height > 200) return;
+    if (el.naturalWidth > ICON_MAX || el.naturalHeight > ICON_MAX || el.naturalWidth * el.naturalHeight > ICON_AREA) return;
     const e = icon(el.currentSrc, el);
     if (!e || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
     } else if (!noDataImages) {
-      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / el.naturalWidth);
+      // An SVG without a size of its own reports 300 or 150, but is shown as big
+      // as there's room for. A copy has a size, so give it that one.
+      const sizeless = e.svg && el.width && (el.naturalWidth === 300 || el.naturalHeight === 150);
+      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / (sizeless ? el.width : el.naturalWidth));
       if (image) out.push([el, [['content', image]], []]);
     }
   }
@@ -1182,7 +1200,11 @@
 
   // Popovers open and close (:popover-open) without any attribute changing.
   // This event comes just before, so they're redone before they're drawn.
-  const onToggle = (e) => { if (e.target.popover) stateRoot(e.target); };
+  const onToggle = (e) => { 
+    if (!e.target.popover) return;
+    stateTrees.add(e.target); // whatever its size: it was never seen in this state
+    stateFrame ||= requestAnimationFrame(flushState);
+  };
 
   // :active applies to the pressed element and its ancestors. Focus moves
   // during the press too, so redo the same elements on release or the
@@ -1262,7 +1284,13 @@
   // writes the difference into the text.
   function onPaste(e) {
     const els = chain(e.composedPath()[0]).reverse();
-    if (els.some((n) => n.isContentEditable)) bare(els);
+    if (els.some((n) => n.isContentEditable)) bare(els.filter((n) => !inEditor(n)));
+  }
+  // It does the same when lines are joined or replaced: Backspace at the start
+  // of a line, Delete at its end, typing over a selection.
+  function onInput(e) {
+    const [r] = e.getTargetRanges();
+    if (r && r.startContainer !== r.endContainer) onPaste(e);
   }
 
   function watchStates() {
@@ -1272,6 +1300,7 @@
     document.addEventListener('dragstart', onDragStart, true);
     document.addEventListener('paste', onPaste, true);
     document.addEventListener('drop', onPaste, true);
+    document.addEventListener('beforeinput', onInput, true);
     document.addEventListener('mouseover', onPointer, { capture: true, passive: true });
     document.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
     document.addEventListener('focusin', onFocus, true);
@@ -1381,6 +1410,7 @@
     processRoots(list, { singles: [...singles] });
   }
 
+  const onImageLoad = (e) => { if (e.target.tagName === 'IMG') schedule(e.target, 'single'); };
   const watchedRoots = new WeakSet();
   function watchRoot(root) {
     if (!observer || watchedRoots.has(root)) return;
@@ -1394,6 +1424,7 @@
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
       root.addEventListener('beforetoggle', onToggle, true);
+      root.addEventListener('load', onImageLoad, true); // nor does load
     }
   }
 
@@ -1489,7 +1520,7 @@
           // so those only redo the element itself.
           schedule(t, name === 'style' && styleChange !== 'var' ? 'single' : 'full');
         } else {
-          schedule(t);
+          (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
           if (name !== 'style') {
             const tokens = name === 'class' ? classDiff(r.oldValue, t.getAttribute('class')) : [`[${name}`];
             // Elements still being set up get their first pass anyway.
@@ -1501,7 +1532,7 @@
     watchRoot(document.documentElement);
     // Stylesheets already requested before we started watching.
     for (const l of document.querySelectorAll('link[rel~="stylesheet" i]')) if (!l.sheet) onSheetLoad(l);
-    document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') schedule(e.target, 'single'); }, true);
+    document.addEventListener('load', onImageLoad, true);
     // Repainted icons are data: images, which a page's security policy can forbid.
     document.addEventListener('securitypolicyviolation', (e) => {
       if (noDataImages || !e.blockedURI.startsWith('data') || !e.effectiveDirective.startsWith('img-src')) return;

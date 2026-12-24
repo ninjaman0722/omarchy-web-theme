@@ -132,6 +132,17 @@ const pages = {
   hop: `<style>#a{width:20px;height:20px;background:url("/hop.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   popover: `<style>#pop{background:transparent;color:inherit}#pop:popover-open{background:#fffbe6;color:#111}#pop::backdrop,dialog::backdrop{background:rgba(255,255,255,.9)}#dark::backdrop{background:rgba(0,0,0,.5)}</style><body style="${L}"><div id=pop popover>Popover text</div><dialog id=dlg>Dialog</dialog><dialog id=dark>Dialog</dialog><x-pop id=h></x-pop>${'<i>.</i>'.repeat(500)}<script>document.getElementById('h').attachShadow({mode:'open'}).innerHTML='<style>#p{background:transparent;color:inherit}#p:popover-open{background:#fffbe6;color:#111}</style><div id=p popover>text</div>'</script>`,
   biglogo: `<body style="${L}"><img id=word width=140><img id=mx width=126><img id=thin width=140><img id=edge width=136><img id=auto><img id=photo width=126><script>const mk=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);return c.toDataURL()},ink=(x,w,h)=>{x.fillStyle='#222';x.fillRect(w*.3,h*.2,w*.5,h*.6)},mix=(x,w,h)=>{ink(x,w,h);x.fillStyle='#3776ab';x.fillRect(0,h*.2,w*.2,h*.6)};word.src=mk(300,47,ink);mx.src=mk(1000,290,mix);document.getElementById('auto').src=mk(380,100,mix);photo.src=mk(1000,290,(x,w,h)=>{x.fillStyle='#222';x.fillRect(0,0,w,h)});thin.src=mk(300,47,(x,w,h)=>{x.fillStyle='#111';for(let i=0;i<25;i++)x.fillRect(i*8,8,3,30);x.fillStyle='#3366cc';x.fillRect(230,2,60,42)});edge.src=mk(385,104,(x,w,h)=>{mix(x,w,h);x.fillStyle='#fff';x.fillRect(w*.3,h*.2,3,h*.4)})</script>`,
+  joins: `<style>body{background:#fff;color:#222}h2{color:#a00}.box{background:#fffef0}</style><div id=e1 contenteditable style="padding:10px"><p>one</p><p>two words</p></div><div id=e2 contenteditable style="padding:10px"><h2>one</h2><p>two words</p></div><div id=e3 class=box contenteditable style="--b:#ccc;border:1px solid var(--b)"><p>one</p><p>two words</p></div>`,
+  bigpop: `<style>#m{background:transparent;color:inherit}#m:popover-open{background:#fffbe6;color:#111}#m:popover-open .i{background:#eef;color:#111}#d::backdrop{background:rgba(255,255,255,.9)}</style><body style="${L}"><div id=m popover><div id=f class=i>First</div>${'<span class=i>.</span>'.repeat(450)}</div><dialog id=d>Dialog</dialog>`,
+  once: `<style>i{display:inline-block;width:20px;height:20px}</style><body style="${L}"><i style='background:url("/once.svg") no-repeat'></i>`,
+  badurl: `<style>#bad{width:20px;height:20px;background:url("https://")}</style><body style="${L}"><div id=bad></div><p id=t>text</p>`,
+  slow: `<style>#a{width:20px;height:20px;background:url("/slow.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
+  cdn: `<style>i{display:inline-block;width:20px;height:20px}</style><body style="${L}"><i style='background:url("http://localhost:\${PORT}/huge.svg") no-repeat'></i><script>setTimeout(()=>{const n=document.createElement('i');n.id='late';n.style.background='url("http://localhost:\${PORT}/icon.svg") no-repeat';document.body.append(n)},700)</script>`,
+  judged: `<body style="${L}"><img id=duo width=120><img id=face width=80><div style="width:160px"><img id=vb></div><x-i id=h></x-i><script>const mk=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return c.toDataURL()};
+duo.src=mk(120,40,x=>{x.fillStyle='#013d5b';x.fillRect(5,10,60,20);x.fillStyle='#a5122a';x.fillRect(70,10,40,20)});
+const face_=(shirt)=>mk(80,80,x=>{x.arc(40,40,39,0,7);x.clip();x.fillStyle='#e0a070';x.fillRect(0,0,80,80);x.fillStyle=shirt;x.fillRect(0,48,80,32)});face.src=face_('#1f1f1f');
+vb.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40"><path fill="#222" d="M50 5h80v30H50z"/><path fill="#3776ab" d="M5 5h30v30H5z"/></svg>');
+const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillStyle=c;x.fillRect(5,10,30,20)});const r=h.attachShadow({mode:'open'});r.innerHTML='<img id=i width=120>';window.sw=r.getElementById('i');sw.src=two('#e00000');window.swap=()=>{sw.src=two('#00a000')}</script>`,
   own: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   csp: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
@@ -147,7 +158,9 @@ const server = http.createServer((q, s) => {
     s.setHeader('vary', 'Origin');
     const r = { p, cors: !!q.headers.origin, referer: q.headers.referer };
     svgLog.push(r);
-    if (p === 'hop.svg' || p === 'far.svg') s.setHeader('cache-control', 'no-store');
+    if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
+    if (p === 'huge.svg') { s.setHeader('access-control-allow-origin', '*'); s.end(ICON.replace('<path', `<!--${'x'.repeat(300000)}--><path`)); return; }
+    if (p === 'once.svg' || p === 'hop.svg' || p === 'far.svg') s.setHeader('cache-control', 'no-store');
     if (p === 'far.svg') s.setHeader('access-control-allow-origin', '*');
     if (p === 'hop.svg') { s.writeHead(302, { location: `http://localhost:${server.address().port}/far.svg` }); s.end(); return; }
     if (r.cors) { busiest = Math.max(busiest, ++busy); setTimeout(() => { busy--; s.end(ICON); }, 60); return; }
@@ -504,7 +517,27 @@ await uncache(); svgLog.length = 0;
 await t('icons from other servers are not requested by default', 'icons', async () => { await sleep(300); const n = svgLog.filter((r) => r.cors).length, v = await cs('#cross', 'backgroundImage'); return [svgLog.length > 0 && n === 0 && v.includes('/icon.svg'), `${n} extra requests, ${v}`]; });
 await uncache(); svgLog.length = 0;
 await t("the site's own icons are repainted without a second request", 'own', async () => { const v = await cs('#a', 'backgroundImage'), n = svgLog.filter((r) => r.p === 'icon.svg').length; return [v.includes('data:image/png') && n === 1, `${n} request(s), ${v.slice(0, 40)}`]; });
-const hop = async () => { await sleep(500); const far = svgLog.filter((r) => r.p === 'far.svg').length, again = svgLog.filter((r) => r.p === 'hop.svg'), v = await cs('#a', 'backgroundImage'); return [far === 1 && again.length === 2 && !again[1].referer && v.includes('hop.svg'), `${far} request(s) to the other server (1 is the page's), ${JSON.stringify(again)}, ${v.slice(0, 50)}`]; };
+const press = async (key, code) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code }); await sleep(250); };
+const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(150); };
+const CLEAN = ['<p>onetwo words</p>', '<h2>one<span style="color: rgb(34, 34, 34);">two words</span></h2>', '<p>onetwo words</p>'];
+const joins = (put, act) => async () => { const v = []; for (const n of [1, 2, 3]) { const [x, y] = await mid(`#e${n} p:last-child`); await click(x, y); await ev(`(()=>{const e=e${n},a=e.firstElementChild.firstChild,b=e.lastElementChild.firstChild;${put}})()`); await act(); v.push(await html(`#e${n}`)); } return [v, v.join('')]; };
+await t('Backspace joining lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().collapse(b,0)', () => press('Backspace', 8))(); return [v.join() === CLEAN.join(), d]; });
+await t('Delete joining lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().collapse(a,3)', () => press('Delete', 46))(); return [v.join() === CLEAN.join(), d]; });
+await t('typing over two lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().setBaseAndExtent(a,2,b,1)', () => send('Input.insertText', { text: 'Z' }))(); return [v.join() === CLEAN.map((s) => s.replace(/one(<span[^>]*>)?two/, 'onZ$1wo')).join(), d]; });
+await t('big popover is themed whole', 'bigpop', async () => { await ev(`m.showPopover()`); await sleep(300); const a = await cs('#f', 'color'), b = await cs('#f', 'backgroundColor'); return [ctr(a, b) >= 4.5, `${a} on ${b}`]; });
+await t('dialog backdrop is themed from its first frame', 'popover', async () => { const v = await ev(`(async()=>{const d=document.getElementById('dlg'),o=[];d.showModal();for(let i=0;i<4;i++){await new Promise(requestAnimationFrame);await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});o.push(getComputedStyle(d,'::backdrop').backgroundColor)}return o.join('|')})()`); return [v.split('|').every((x) => x === 'rgba(46, 52, 64, 0.9)'), v]; });
+await uncache(); svgLog.length = 0;
+await t('images the browser may not keep are not asked for again', 'once', async () => { await sleep(5000); const n = svgLog.filter((r) => r.p === 'once.svg').length; return [n === 1, `${n} request(s)`]; });
+await t('an invalid image address does not stop the theme', 'badurl', async () => { const v = await cs('#t', 'color'); return [v === 'rgb(216, 222, 233)', v]; });
+await uncache();
+await t('an icon that loads slowly is still repainted', 'slow', async () => { await sleep(4500); const v = await cs('#a', 'backgroundImage'); return [v.includes('data:image/png'), v.slice(0, 50)]; });
+await crossIcons(true); await uncache();
+await t("one image that's too big doesn't rule out its server", 'cdn', async () => { await sleep(1500); const v = await cs('#late', 'backgroundImage'); return [v.includes('data:image/png'), v.slice(0, 50)]; });
+await crossIcons(false);
+await t('two-color logos and round photos keep their colors', 'judged', async () => { const v = [await cs('#duo', 'filter'), await cs('#duo', 'content'), await cs('#face', 'filter'), await cs('#face', 'content')]; return [v.join() === 'none,normal,none,normal', v.join().slice(0, 90)]; });
+await t('a repainted SVG without a size keeps its size', 'judged', async () => { const v = await ev(`[vb.width,vb.height,getComputedStyle(vb).content.includes('data:image/png')].join()`); return [v === '160,40,true', v]; });
+await t('an image swapped inside a component is updated', 'judged', async () => { const g = () => ev(`getComputedStyle(sw).content`); const b = await g(); await ev(`swap()`); await sleep(500); const k = await g(); return [b.includes('data:') && k.includes('data:') && b !== k, `${b.length} ${k.length} ${b !== k}`]; });
+const hop = async () => { await sleep(500); const far = svgLog.filter((r) => r.p === 'far.svg').length, again = svgLog.filter((r) => r.p === 'hop.svg'), v = await cs('#a', 'backgroundImage'); return [far === 1 && again.length === 1 && v.includes('hop.svg'), `${far} request(s) to the other server (1 is the page's), ${JSON.stringify(again)}, ${v.slice(0, 50)}`]; };
 await uncache(); svgLog.length = 0;
 await t("an icon that redirects to another server isn't followed there", 'hop', hop);
 await t('setting applies to open tabs, both ways', 'icons', async () => { const g = async () => (await cs('#cross', 'backgroundImage')).includes('data:image/png'); const a = await g(); await crossIcons(true); await sleep(900); const b = await g(); await crossIcons(false); await sleep(900); const k = await g(); return [!a && b && !k, [a, b, k].join()]; });

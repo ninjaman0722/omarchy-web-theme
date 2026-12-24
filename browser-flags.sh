@@ -1,6 +1,6 @@
 #!/bin/sh
 # Adds the extension to the browsers that load extensions from a flags file, or
-# takes it out again once the plugin is gone. Run by Service.qml.
+# takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
 #
@@ -10,7 +10,7 @@
 #
 # - add: once per file, noted in omarchy-web-theme/.browsers. If the user takes
 #   it out again, it stays out.
-# - remove: does nothing if the plugin folder still exists a few seconds later
+# - remove: does nothing if the plugin is still there and on a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
 # - Google Chrome ignores that line. If it's installed, one notification links
@@ -125,7 +125,11 @@ add() {
 
 remove() {
   sleep "${WEB_THEME_WAIT:-5}"
-  [ ! -e "$plugin" ] || return 0
+  # Also if it's only turned off: removing it later runs nothing of ours.
+  if [ -e "$plugin" ]; then
+    omarchy-shell shell listPlugins 2>/dev/null |
+      jq -e --arg id "${plugin##*/}" 'any(.[]; .id == $id and .enabled == false)' >/dev/null 2>&1 || return 0
+  fi
   for n in $names; do
     [ ! -e "$conf/$n-flags.conf" ] || change remove "$conf/$n-flags.conf"
   done

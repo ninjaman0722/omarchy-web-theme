@@ -19,9 +19,10 @@ fresh() {
 # Without the real Chrome, if this machine has it.
 mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat; do ln -s "$(command -v $c)" "$T/tools/$c"; done
 add() { e=$(PATH="$T/bin:$T/tools" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
-remove() { e=$(WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
+remove() { e=$(PATH="$T/bin:$T/tools:$T/jq" WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
 conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
 
+mkdir "$T/jq"; ln -s "$(command -v jq)" "$T/jq/jq"
 fresh; conf '--load-extension=/a/one,/a/two' > "$F"; cp "$F" "$H/before"; cp "$F" "$C/brave-origin-flags.conf"; add
 ok "added to the end of the line, nothing else changed" '[ $rc = 0 ] && conf "--load-extension=/a/one,/a/two,$E" | cmp -s - "$F" && cmp -s "$F" "$C/brave-origin-flags.conf"'
 ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium and Brave Origin windows, web apps too, then open the browser again." ]'
@@ -31,6 +32,11 @@ ok "second run changes nothing and stays quiet" '[ "$i" = "$(stat -c %i "$F")" ]
 remove; ok "kept while the plugin is installed" 'grep -Fq "$E" "$F"'
 rmdir "$G"; remove
 ok "removing the plugin restores the files" 'cmp -s "$H/before" "$F" && cmp -s "$H/before" "$C/brave-origin-flags.conf" && [ ! -e "${E%/*}/.browsers" ]'
+mkdir "$G"; add
+listed() { printf '#!/bin/sh\ncat "%s"\n' "$T/list" > "$T/bin/omarchy-shell"; chmod +x "$T/bin/omarchy-shell"; echo "[{\"id\":\"${G##*/}\",\"enabled\":$1}]" > "$T/list"; }
+listed true; remove; ok "kept while the plugin is on" 'grep -Fq "$E" "$F"'
+listed false; remove; ok "turning the plugin off takes it out" 'cmp -s "$H/before" "$F"'
+rm "$T/bin/omarchy-shell"
 add; ok "installing again adds it again" 'grep -Fq "$E" "$F"'
 cp "$H/before" "$F"; add; ok "taken out by the user: stays out" 'cmp -s "$H/before" "$F"'
 conf '--load-extension=/a/one' > "$C/brave-flags.conf"; add

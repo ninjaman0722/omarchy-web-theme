@@ -46,16 +46,18 @@ To delete the extension's files too, run this at least 10 seconds after the firs
 
 If your browser says "Failed to load extension" when it starts, its flags file still has the entry. Take `~/.local/share/omarchy-web-theme/extension` (written out in full there) off the `--load-extension=` line.
 
-To keep the plugin but not have it in one browser, take the entry out of that browser's flags file. It won't be added again.
+To keep the plugin but not have it in one browser, take the entry out of that browser's flags file. It won't be added again. `omarchy plugin disable ninjaman0722.web-theme` takes it out of all of them.
+
+If the theme is gone after you reinstalled a browser or ran `omarchy refresh chromium`, its flags file was replaced. To have the entry added again: `rm ~/.local/share/omarchy-web-theme/.browsers && omarchy restart shell`
 
 ## Permissions and privacy
 
 - The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner), `activeTab` (for the toolbar button) and `contextMenus` (for the setting in that button's menu).
 - It collects nothing. The palette is read from a file in its own folder.
-- Small icons and logos from the site itself are read so they can be repainted. They normally come from the browser's cache; if not, the site is asked for them again. If the site redirects that request, for example to another server, it's not followed and the icon keeps its colors.
+- Small icons and logos from the site itself are read so they can be repainted. They're only taken from the browser's cache, so nothing is requested for this. An icon the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed, and if so takes its entry out again. If Google Chrome is installed, it shows one notification that links to the steps above; it doesn't change anything of Chrome's.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. If Google Chrome is installed, it shows one notification that links to the steps above; it doesn't change anything of Chrome's.
 
 ## Known limits
 
