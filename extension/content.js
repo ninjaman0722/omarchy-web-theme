@@ -391,8 +391,13 @@
   // Page-colored shapes in an icon that also has other solid shapes are its
   // backing or a cut-out (the white triangle on a red play button): they take
   // the new page color. On their own (a white heart on a photo) they're the icon.
-  const solidShape = new WeakMap(); // svg -> one of its solid shapes
+  const solidShape = new WeakMap(); // svg or symbol -> its first solid shape and that one's colors
   const undecided = new WeakMap();  // svg -> page-colored writes seen before a solid shape
+
+  function covers(a, b) {
+    const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+    return y.width > 0 && x.left <= y.left && x.top <= y.top && x.right >= y.right && x.bottom >= y.bottom;
+  }
 
   // Read phase: decide what to write, without touching the DOM.
   function plan(el, out) {
@@ -411,12 +416,12 @@
         const siteColor = siteValue(el, 'color', cs.color);
         noteSite(el, 'color', siteColor, cs.color);
         // An icon with its own text color. An inherited one follows its parent.
-        if (/^(svg|use)$/.test(el.localName) && siteColor !== siteVals.get(up(el))?.color) {
+        if (/^(svg|use|g)$/.test(el.localName) && siteColor !== siteVals.get(up(el))?.color) {
           const c = parse(siteColor);
           if (c) writes.push(['color', css(mapFg(c, parent.orig, parent.mapped), 1)]);
         }
         const inDefs = el.closest('defs,symbol');
-        const svg = el.ownerSVGElement || el;
+        const svg = el.closest('symbol') || el.ownerSVGElement || el;
         for (const prop of ['fill', 'stroke']) {
           // currentColor resolves to whatever color we gave an ancestor.
           const isCurrent = cs[prop] === cs.color;
@@ -432,15 +437,23 @@
           // readability check is for text, and would grey them out.
           const flat = over(c, parent.orig);
           const pageColored = contrast(flat, parent.orig) < 1.3;
-          const write = [prop, css(isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped), c.a)];
+          let color = isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped);
+          const solid = solidShape.get(svg);
+          const first = !solid?.el.isConnected || solid.el === el;
+          // Drawn on top of another shape (a dark page's white play triangle):
+          // it has to be readable on that one.
+          if (!first && !isChromatic(flat) && contrast(color, solid.mapped) < 2.5 && contrast(flat, solid.orig) >= 2.5 && covers(solid.el, el)) {
+            color = mapFg(c, solid.orig, solid.mapped);
+          }
+          const write = [prop, css(color, c.a)];
           writes.push(write);
           if (c.a <= 0.5 || /^(g|svg|use)$/.test(el.localName)) continue;
           if (pageColored) {
             const asPage = () => { write[1] = css(parent.mapped, c.a); };
-            if (solidShape.get(svg)?.isConnected) asPage();
+            if (solid?.el.isConnected) asPage();
             else undecided.set(svg, [...(undecided.get(svg) || []), asPage]);
-          } else if (prop === 'fill') {
-            solidShape.set(svg, el);
+          } else {
+            if (first) solidShape.set(svg, { el, orig: flat, mapped: color });
             undecided.get(svg)?.forEach((asPage) => asPage());
             undecided.delete(svg);
           }
@@ -555,8 +568,11 @@
   // not per element): a rule per element meant ~2,400 attribute rules on
   // YouTube and 800 ms of style recalculation per scroll. Real pages need
   // 30-90; past RULE_CAP the rest goes inline.
-  // The rules sit in a cascade layer declared before any of the site's: among
-  // !important declarations, the first layer wins.
+  // The rules sit in a cascade layer, because layered !important beats the
+  // site's unlayered !important. A site's own layers come first and win, so
+  // elements they force a color on get inline colors (see beatsUs). Declaring
+  // our layer first takes a <style> in the page, and that makes React 18
+  // rebuild the page and code using styleSheets[0] hit our sheet.
   const RULE_CAP = 500;
   const rules = new Map();   // id -> rule texts
   const ruleIds = new Map(); // rule body -> id
@@ -583,23 +599,61 @@
   // when lines are joined, and writes the difference into the text.
   const aroundEditor = new WeakSet();
 
-  // How an element gets its colors: 'rule', 'rule if there is room' or inline.
-  // Called while reading: isContentEditable is slow between writes.
-  function styleMode(el) {
-    const style = el.getAttribute('style') || '';
-    if (el.localName.includes('-') || style.includes('var(')) return 'rule';
-    // An inline !important beats any rule.
-    if (/!\s*important/.test(style) || el.isContentEditable || (style && aroundEditor.has(el))) return 'inline';
-    return 'room';
+  // Selectors that set a color with !important inside a cascade layer.
+  let beatsUs = null;
+  const layeredIn = new WeakMap(); // stylesheet -> [rule count, its selectors]
+  function readLayered() {
+    let out;
+    const visit = (rules, layered) => {
+      for (const r of rules) {
+        if (layered && r.selectorText && r.style.cssText.includes('!important') && [...r.style].some((p) => COLOR_PROP.test(p) && r.style.getPropertyPriority(p))) {
+          for (const sel of r.selectorText.split(/,(?![^(]*\))/)) out.add(sel.replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*');
+        }
+        // Style rules outside layers are the bulk of any site's CSS.
+        if (layered || !(r instanceof CSSStyleRule)) { if (r.cssRules?.length) visit(r.cssRules, layered || r instanceof CSSLayerBlockRule); }
+      }
+    };
+    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+      if (s === sheet) continue;
+      try {
+        const { length } = s.cssRules;
+        if (layeredIn.get(s)?.[0] === length) continue;
+        out = new Set();
+        visit(s.cssRules, false);
+        layeredIn.set(s, [length, usable(out)]);
+      } catch {} // another domain's
+    }
+    return [...document.styleSheets, ...document.adoptedStyleSheets].flatMap((s) => layeredIn.get(s)?.[1] || []);
+  }
+  function usable(sels) {
+    return [...sels].filter((sel) => { try { document.documentElement.matches(sel); return true; } catch { return false; } });
   }
 
-  function writeRules(el, writes, pseudo) {
-    if (!writes.length && !pseudo.length) return;
+  // How an element gets its colors: 'rule', 'rule if there is room' or inline.
+  // Called while reading: isContentEditable is slow between writes.
+  const COLOR_VAR = /(^|;)\s*(background|border[\w-]*|outline)\s*:[^;]*var\(/i;
+  function styleMode(el) {
+    const style = el.getAttribute('style') || '';
+    if (COLOR_VAR.test(style)) return 'rule'; // writing inline would destroy it
+    // Joining lines writes a background that comes from a rule into the text.
+    if (el.isContentEditable) return 'inline';
+    // An inline !important beats any rule.
+    if (/!\s*important/.test(style)) return 'inline';
+    if (el.localName.includes('-')) return 'rule';
+    if (style && aroundEditor.has(el)) return 'inline';
+    beatsUs ||= readLayered();
+    return beatsUs.some((sel) => el.matches(sel)) ? 'inline' : 'room';
+  }
+
+  // Returns false if that takes a new rule and there's no room for one.
+  function writeRules(el, writes, pseudo, capped = false) {
+    if (!writes.length && !pseudo.length) return true;
     const parts = [...(writes.length ? [['', writes]] : []), ...pseudo]
       .map(([ps, w]) => [ps, w.map(([p, v]) => `${p}: ${v} !important;`).join(' ')]);
     const body = parts.map(([ps, d]) => `${ps} { ${d} }`).join('');
     let id = ruleIds.get(body);
     if (!id) {
+      if (capped && ruleIds.size >= RULE_CAP) return false;
       id = String(++nextId);
       ruleIds.set(body, id);
       const texts = parts.map(([ps, d]) => `[data-owt="${id}"]:not(#_#_#_)${ps} { ${d} }`);
@@ -607,6 +661,7 @@
       texts.forEach(addRule);
     }
     el.setAttribute('data-owt', id);
+    return true;
   }
 
   function flushRules() {
@@ -781,10 +836,7 @@
       const s = shown.get(el) || {};
       for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke') s[p] = v;
       shown.set(el, s);
-      if (modes[i] === 'rule' || (modes[i] === 'room' && ruleIds.size < RULE_CAP)) {
-        writeRules(el, writes, pseudo);
-        continue;
-      }
+      if (modes[i] !== 'inline' && writeRules(el, writes, pseudo, modes[i] === 'room')) continue;
       writeRules(el, [], pseudo);
       const saved = writes.map(([p]) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
       for (const [p, v] of writes) el.style.setProperty(p, v, 'important');
@@ -950,6 +1002,7 @@
 
   // Shows the site's own colors until the browser has done its default action.
   function bare(els) {
+    if (off) return;
     const resume = pauseTransitions(els);
     els.forEach(clear);
     resume();
@@ -974,19 +1027,28 @@
       if (top.nodeType !== 1) top = top.parentElement;
       if (top) collect(top, els, new Set());
     }
-    const all = new Set([...chain(top).reverse(), ...els.filter((n) => sel.containsNode(n, true))]);
+    // Inside a component, what counts is whether the component is selected.
+    const inPage = (n) => { for (let h; (h = n.getRootNode().host);) n = h; return n; };
+    const all = new Set([...chain(top).reverse(), ...els.filter((n) => sel.containsNode(inPage(n), true))]);
+    // Slotted content inherits from the slot's side.
+    for (const n of [...all]) if (n.assignedSlot) for (const a of chain(n.assignedSlot)) all.add(a);
     if (all.size) bare([...all]);
   }
 
   // A drag's HTML is already filled in, with our colors, when dragstart fires.
-  // Dragged text goes without colors.
+  // Dragged text goes without colors, except that text moved inside an editor
+  // keeps the ones its author gave it.
   function onDragStart(e) {
     const html = e.dataTransfer?.getData('text/html');
     if (!html) return;
     const { body } = new DOMParser().parseFromString(html, 'text/html');
+    const from = chain(e.composedPath()[0]);
+    const ours = from.some((n) => n.isContentEditable)
+      && new Set(from.filter((n) => !inEditor(n)).flatMap((n) => { const cs = getComputedStyle(n); return [cs.color, cs.backgroundColor, cs.caretColor]; }));
     for (const el of body.querySelectorAll('[style], [data-owt]')) {
       el.removeAttribute('data-owt');
-      for (const p of [...el.style]) if (COLOR_PROP.test(p)) el.style.removeProperty(p);
+      for (const p of [...el.style]) if (COLOR_PROP.test(p) && (!ours || ours.has(el.style.getPropertyValue(p)))) el.style.removeProperty(p);
+      if (el.localName === 'img' && el.style.filter === 'invert(1)') el.style.removeProperty('filter'); // our logo inversion
       if (el.getAttribute('style') === '') el.removeAttribute('style');
     }
     if (!off) e.dataTransfer.setData('text/html', body.innerHTML);
@@ -1131,8 +1193,9 @@
 
   // Sites switch states with plain attributes too (YouTube: theater,
   // is-expanded, hovered), so watch them all except ones that never affect
-  // colors and change constantly.
-  const IGNORED_ATTRS = /^(aria-(?!selected|current|pressed|expanded|checked|disabled|invalid|sort)|data-owt|tabindex$|title$|alt$|value$|src$|srcset$|href$|d$|transform$|points$|x$|y$|width$|height$|viewBox$|currentTime$)/;
+  // colors and change constantly. data-owt is watched because pages that
+  // update by morphing (Livewire, Turbo) remove it.
+  const IGNORED_ATTRS = /^(aria-(?!selected|current|pressed|expanded|checked|disabled|invalid|sort)|data-owt-nt$|tabindex$|title$|alt$|value$|src$|srcset$|href$|d$|transform$|points$|x$|y$|width$|height$|viewBox$|currentTime$)/;
   // On SVG, only these attributes can change a color.
   const SVG_COLOR_ATTRS = new Set(['class', 'style', 'fill', 'stroke', 'color', 'stop-color', 'flood-color']);
   // Properties that can carry a color (not background-position, border-width...).
@@ -1174,13 +1237,13 @@
   function watch() {
     let cssTimer = 0;
     const cssChanged = () => {
-      relatedRules = null;
+      relatedRules = beatsUs = null;
       clearTimeout(cssTimer);
       cssTimer = setTimeout(() => schedule(null, 'full'), 500);
     };
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
-      relatedRules = null;
+      relatedRules = beatsUs = null;
       if (document.readyState === 'loading') fullPass(); else cssChanged();
     }, { once: true });
     observer = new MutationObserver((records) => {
@@ -1256,10 +1319,6 @@
     P = buildPalette(reply.toml);
     if (!P) return;
     lastToml = reply.toml;
-    // Declares our cascade layer before any of the site's.
-    const first = document.createElement('style');
-    first.textContent = '@layer owt;';
-    document.documentElement?.prepend(first);
     // Theme from the start: elements get their colors as the page streams in.
     watch(); fullPass(); watchStates();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fullPass, { once: true });

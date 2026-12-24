@@ -116,12 +116,21 @@ const pages = {
   reuse: `<style>#a::before{content:"A";background:#ffffcc;color:#111}</style><body style="${L}"><p id=a>light</p>`,
   print: `<body style="${L}"><div contenteditable style="font:900 90px sans-serif"><span style="color:#000000">MMMMM</span></div>`,
   other: `<style>#h:hover{background:#fffbe6}</style><body style="${L}"><h1 id=h>Hello</h1><div contenteditable><b style="color:#00f">y</b></div>`,
+  untouched: `<style>#d{width:100px}</style><body style="${L}"><div id=d>x</div>`,
+  twlayer: `<style>@layer theme,base,utilities;@layer utilities{.a{background:#fffbe6 !important}.h:hover{background:#fdd !important}}</style><body style="${L}"><div id=d class="a h">x</div><p id=q>plain</p>`,
+  morph: `<body style="${L}"><div id=c style="background-color:#f6f8fa">card</div><p id=q style="color:#222">x</p>`,
+  across: `<body style="${L}"><p id=p1>before</p><x-n id=n></x-n><p id=p2>after</p><div id=t contenteditable>t</div><script>n.attachShadow({mode:'open'}).innerHTML='<p style="color:#222">note</p>';addEventListener('copy',()=>setTimeout(()=>0));window.themed=()=>getComputedStyle(n.shadowRoot.querySelector('p')).color;document.addEventListener('copy',()=>{window.at=themed()})</script>`,
+  move: `<body style="${L}"><div id=e contenteditable><p id=a><b id=w style="color:#d00000;background-color:#ffff00">IMPORTANT</b></p><p id=z>target line here</p></div>`,
+  join: `<style>.ed{background:#fffef0}</style><body style="${L}"><div class=ed style="padding:var(--p,9px)" id=e contenteditable><p id=a>one</p><p id=z>two</p></div>`,
+  capped: `<body style="${L}"><p id=one>x</p>${Array.from({ length: 700 }, (_, i) => `<i style="box-shadow:0 ${i % 30}px ${1 + (i / 30 | 0)}px rgba(0,0,0,.2)">x</i>`).join('')}`,
+  darkbadge: `<body style="margin:0;background:#0f0f0f;color:#f1f1f1"><svg id=v width=100 height=28><path id=bg d="M0 0h40v28H0z" fill="#ff0033"/><path id=play d="M16 8v12l12-6z" fill="#fff"/><path id=word d="M50 8h30v12H50z" fill="#fff"/></svg>`,
+  backing: `<body style="${L}"><svg width=40 height=40><rect id=bk width=40 height=40 fill="#fff"/><path id=st d="M8 8L30 30" stroke="#111" stroke-width=3 fill=none /></svg>`,
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
 };
 const server = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(pages[q.url.slice(1)] || ''); });
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}/`;
-const go = async (p) => { await page.send('Page.navigate', { url: base + p }); await sleep(1000); };
+const go = async (p) => { await page.send('Page.navigate', { url: base + p }); await sleep(1000); for (let i = 0; i < 50 && !await page.ev(`location.pathname === '/${p}' && document.readyState === 'complete'`); i++) await sleep(100); };
 const cs = (sel, prop, ps) => page.ev(`getComputedStyle(document.querySelector('${sel}')${ps ? `, '${ps}'` : ''}).${prop}`);
 const lum = (s) => { const [r, g, b] = s.match(/[\d.]+/g).map(Number); return r * 0.2126 + g * 0.7152 + b * 0.0722; };
 let failed = 0;
@@ -249,7 +258,7 @@ await go('scrim');
 const sc0 = await cs('#sc', 'backgroundColor');
 await page.ev(`document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;background:rgba(0,0,0,0.6)' })); document.body.classList.add('modal-open')`);
 await sleep(500);
-check('modal scrim not taken as page base', (await cs('#sc', 'backgroundColor')) === sc0, `${sc0} -> ${await cs('#sc', 'backgroundColor')}`);
+check('modal scrim not taken as page base', !!sc0 && (await cs('#sc', 'backgroundColor')) === sc0, `${sc0} -> ${await cs('#sc', 'backgroundColor')}`);
 
 // Hover moves between siblings inside a shadow root.
 await go('shadow');
@@ -445,6 +454,20 @@ await t('site turned off in another tab is untouched, and comes back', 'other', 
   await set([]); await move(1100, 850); const k = await look(); sw.ws.close();
   return [b === 'rgb(255, 255, 255) rgb(17, 17, 17)' && marks === 0 && a === k, `${a} -> ${b} (${marks} left) -> ${k}`];
 });
+// --- 0.3.0: second audit ---
+await t('nothing of ours is added to the page itself', 'untouched', async () => { const v = await ev(`(()=>{const s=document.styleSheets[0];s.cssRules[0].style.height='50px';s.insertRule('#d{width:222px}',1);const c=getComputedStyle(d);return [document.documentElement.firstChild.nodeName,document.styleSheets.length,c.height,c.width].join()})()`); return [v === 'HEAD,1,50px,222px', v]; });
+await t('layered !important utilities are themed, also on hover', 'twlayer', async () => { const a = await cs('#d', 'backgroundColor'); await move(...await mid('#d')); const b = await cs('#d', 'backgroundColor'); await move(1100, 850); const k = await cs('#d', 'backgroundColor'), s = await ev(`q.getAttribute('style')`); return [a === k && a !== b && ![a, b].some((v) => /25[0-5], 2/.test(v)) && s === null, `${a} -> ${b} -> ${k}`]; });
+await t('page that morphs its HTML keeps the theme', 'morph', async () => { const g = async () => `${await cs('#c', 'backgroundColor')} ${await cs('#q', 'color')}`; const a = await g(); await ev(`document.querySelectorAll('[data-owt]').forEach(e=>e.removeAttribute('data-owt'))`); await sleep(500); const b = await g(); return [a === b && !a.includes('246, 248'), `${a} -> ${b}`]; });
+await t('copying across a web component shows its site colors', 'across', async () => { const k = await ev(`themed()`); await ev(`getSelection().setBaseAndExtent(p1.firstChild,0,p2.firstChild,5)`); await cmd('copy'); const v = await ev(`window.at`); await sleep(300); return [k === FG && v === 'rgb(34, 34, 34)' && await ev(`themed()`) === FG, `${k}, while copying ${v}`]; });
+await t("text moved inside an editor keeps its author's colors", 'move', async () => { await ev(`document.getElementById('e').focus();getSelection().selectAllChildren(w)`); const f = await mid('#w'), to = await ev(`(r=>[r.x+40,r.y+8])(z.getBoundingClientRect())`); const d = await drag(f, to); const h = await html('#z'); return [!!d && /IMPORTANT/.test(h) && /208, 0, 0|d00000/.test(h) && /255, 255, 0|ffff00/.test(h) && !/216, 222|46, 52|59, 66|owt/.test(h), h]; });
+await t('text dropped from another window adds no colors', 'pastecss', async () => { const [x, y] = await ev(`(r=>[r.x+10,r.y+8])(z.getBoundingClientRect())`); const data = { items: [{ mimeType: 'text/html', data: '<span style="color:rgb(34, 34, 34);background-color:rgb(250, 250, 250)">dropped</span>' }], dragOperationsMask: 1 }; for (const type of ['dragEnter', 'dragOver', 'drop']) { await send('Input.dispatchDragEvent', { type, x, y, data }); await sleep(60); } await sleep(200); const h = await html('#z'); return [h.includes('dropped') && !/style|owt/.test(h), h]; });
+await t('joining lines saves no editor background', 'join', async () => { await ev(`document.getElementById('e').focus();getSelection().collapse(z.firstChild,0);document.execCommand('delete')`); const h = await html('#e'); return [h.includes('onetwo') && !/style/.test(h), h]; });
+await t('past the rule cap, existing rules are still shared', 'capped', async () => { await ev(`document.body.append(Object.assign(document.createElement('p'),{id:'two',textContent:'y'}))`); await sleep(400); const v = await ev(`[one,two].map(e=>e.getAttribute('data-owt')+'/'+e.getAttribute('style')).join()`); return [/^(\d+)\/null,\1\/null$/.test(v), v]; });
+for (const file of ['nord', 'tokyo-night', 'catppuccin-latte']) {
+  copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
+  await t(`dark page's icon stays readable (${file})`, 'darkbadge', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const f = (s) => cs(s, 'fill'); const p = ctr(await f('#play'), await f('#bg')), w = ctr(await f('#word'), await cs('body', 'backgroundColor')); return [p >= 2.5 && w >= 2.5, `triangle ${p.toFixed(2)}:1 word ${w.toFixed(2)}:1`]; });
+  await t(`line icon readable on its backing (${file})`, 'backing', async () => { const v = ctr(await cs('#st', 'stroke'), await cs('#bk', 'fill')); return [v >= 2.5, v.toFixed(2)]; });
+}
 for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], ['catppuccin-latte', 1]]) {
   copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
   await t(`nested cards and buttons readable (${file})`, 'nested3', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const g = (s, p) => cs(s, p); const c1 = await g('#c1', 'backgroundColor'), c2 = await g('#c2', 'backgroundColor'), b1 = await g('#c1', 'borderTopColor'); const btn = Math.min(ctr(await g('#red', 'backgroundColor'), await g('#red', 'color')), ctr(await g('#grn', 'backgroundColor'), await g('#grn', 'color'))); return [c1 !== c2 && b1 !== c1 && btn >= 3, `c1 ${c1} c2 ${c2} border ${b1} worst button ${btn.toFixed(2)}:1`]; });
