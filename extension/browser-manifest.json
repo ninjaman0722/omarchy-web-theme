@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Omarchy Web Theme",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Repaints websites with the current Omarchy theme palette.",
   "permissions": ["storage", "activeTab", "contextMenus"],
-  "background": { "service_worker": "background.js" },
+  "background": { "service_worker": "background-2.js" },
   "action": { "default_title": "Omarchy Web Theme: click to toggle for this site" },
   "content_scripts": [
     {

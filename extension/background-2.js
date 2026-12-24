@@ -1,3 +1,7 @@
+// Rename this file (and its entry in browser-manifest.json) whenever it changes:
+// after an update, browsers keep running the old code under the same name, even
+// after a restart and with a new version number.
+
 // Serves the palette (colors.toml, kept fresh by the plugin's Service.qml)
 // and the per-site on/off list to content scripts.
 

@@ -34,8 +34,26 @@ Scope {
     stderr: SplitParser { onRead: function(line) { console.warn("web-theme: " + line) } }
     onExited: function(exitCode) {
       if (exitCode !== 0) console.warn("web-theme: could not copy the extension to ~/.local/share/omarchy-web-theme/extension")
+      else flags.running = true
     }
   }
 
+  // Has the browsers load it. See browser-flags.sh for what it may change.
+  Process {
+    id: flags
+    command: root.browserFlags("add")
+    stderr: SplitParser { onRead: function(line) { console.warn("web-theme: " + line) } }
+  }
+
+  function browserFlags(mode) {
+    return ["sh", localPath("browser-flags.sh"), mode,
+      home + "/.local/share/omarchy-web-theme/extension",
+      home + "/.config",
+      home + "/.config/omarchy/plugins/ninjaman0722.web-theme"]
+  }
+
   Component.onCompleted: sync.running = true
+  // Omarchy has no removal hook. This also runs when the shell reloads or quits;
+  // the script waits, then acts only if the plugin's folder is gone.
+  Component.onDestruction: Quickshell.execDetached(browserFlags("remove"))
 }

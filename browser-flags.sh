@@ -1,0 +1,140 @@
+#!/bin/sh
+# Adds the extension to the browsers that load extensions from a flags file, or
+# takes it out again once the plugin is gone. Run by Service.qml.
+# Usage: browser-flags.sh add    <extension dir> <config dir>
+#        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
+#
+# Omarchy starts these browsers with the flags in ~/.config/<name>-flags.conf
+# and loads its own extensions through the --load-extension= line there. Our
+# folder is added to that line; nothing else in the file is changed.
+#
+# - add: once per file, noted in omarchy-web-theme/.browsers. If the user takes
+#   it out again, it stays out.
+# - remove: does nothing if the plugin folder still exists a few seconds later
+#   (the shell also unloads plugins when it reloads or quits). It matters: a
+#   browser told to load a missing folder shows an error at every start.
+# - A file that isn't what we expect is left alone, with a warning.
+set -u
+umask 022
+names='chromium brave brave-origin' # the ones this was tested with
+flag='--load-extension='
+
+warn() { echo "browser-flags: $*" >&2; }
+die() { warn "$*"; exit 1; }
+me=$(id -u) || exit 1
+private() { # path: owned by us, writable by nobody else
+  s=$(stat -c '%u %a' -- "$1") || return 1
+  [ "${s% *}" = "$me" ] && [ $((0${s#* } & 022)) -eq 0 ]
+}
+
+tmp=
+trap '[ -z "$tmp" ] || rm -f -- "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# Prints the file with $ext added to or taken out of its --load-extension line.
+# Exit status: 0 changed, 3 nothing to do, 4 not a file we understand.
+edited() { # mode, file
+  MODE=$1 EXT=$ext FLAG=$flag awk '
+    BEGIN { mode = ENVIRON["MODE"]; ext = ENVIRON["EXT"]; flag = ENVIRON["FLAG"] }
+    { line[NR] = $0 }
+    /^[[:space:]]*#/ { next }
+    index($0, "--load-extension") { n++; at = NR }
+    END {
+      if (n > 1) exit 4
+      if (n == 0) {
+        if (mode == "remove") exit 3
+        line[++NR] = flag ext
+      } else {
+        old = line[at]
+        # One flag, no quotes, spaces or comments: both launchers read it alike.
+        if (index(old, flag) != 1 || old ~ /[[:space:]"\047\\#]/) exit 4
+        count = split(substr(old, length(flag) + 1), dir, ",")
+        kept = ""; found = 0
+        for (i = 1; i <= count; i++) {
+          if (dir[i] == ext) { found = 1; continue }
+          kept = kept (i > 1 && kept != "" ? "," : "") dir[i]
+        }
+        if (mode == "add") {
+          if (found) exit 3
+          line[at] = old (count && old != flag ? "," : "") ext
+        } else {
+          if (!found) exit 3
+          line[at] = flag kept
+          if (kept == "") drop = at
+        }
+      }
+      for (i = 1; i <= NR; i++) if (i != drop) print line[i]
+    }' "$2"
+}
+
+change() { # mode, file. Status: 0 changed, 3 nothing to do, 1 left alone
+  # Dotfile managers keep these as symlinks: change the file, keep the link.
+  file=$(readlink -e -- "$2") && [ -f "$file" ] && private "$file" && private "${file%/*}" ||
+    { warn "$2 or its folder isn't private to this account, leaving it alone"; return 1; }
+  tmp=$(mktemp "${file%/*}/.web-theme.XXXXXXXXXX") && cp -p -- "$file" "$tmp" || return 1
+  edited "$1" "$file" > "$tmp"; r=$?
+  if [ $r -eq 0 ]; then
+    mv -fT -- "$tmp" "$file" || return 1
+    tmp=
+    return 0
+  fi
+  rm -f -- "$tmp"; tmp=
+  [ $r -eq 3 ] && return 3
+  warn "$2 has a --load-extension line this script doesn't understand, leaving it alone"
+  return 1
+}
+
+add() {
+  own=${ext%/extension}
+  record=$own/.browsers
+  # sync-extension.sh has just checked the folders above.
+  [ -f "$ext/manifest.json" ] && [ ! -L "$own" ] && private "$own" || die "the extension isn't installed at $ext"
+  if [ -e "$record" ] || [ -L "$record" ]; then
+    [ -f "$record" ] && [ ! -L "$record" ] && private "$record" || die "$record isn't a private file"
+  fi
+  restart=
+  for n in $names; do
+    f=$conf/$n-flags.conf
+    [ -e "$f" ] || continue
+    if [ -e "$record" ] && grep -Fxq -e "$n" -- "$record"; then continue; fi
+    change add "$f"; r=$?
+    [ $r -ne 1 ] || continue
+    echo "$n" >> "$record" || die "could not write $record"
+    if [ $r -eq 0 ] && command -v "$n" >/dev/null; then
+      case $n in chromium) l=Chromium ;; brave) l=Brave ;; *) l='Brave Origin' ;; esac
+      restart="$restart${restart:+ and }$l"
+    fi
+  done
+  [ -n "$restart" ] || return 0
+  text="Restart $restart to see it."
+  if command -v google-chrome-stable >/dev/null; then
+    text="$text Google Chrome needs a few steps by hand: see the README."
+  fi
+  omarchy-notification-send "Web Theme is installed" "$text" || warn "$text"
+}
+
+remove() {
+  sleep "${WEB_THEME_WAIT:-5}"
+  [ ! -e "$plugin" ] || return 0
+  for n in $names; do
+    [ ! -e "$conf/$n-flags.conf" ] || change remove "$conf/$n-flags.conf"
+  done
+  # A later install starts over.
+  own=${ext%/extension}
+  [ -L "$own" ] || rm -f -- "$own/.browsers"
+}
+
+# Read to the end before doing anything: the plugin folder, this file included,
+# is deleted while "remove" waits.
+main() {
+  [ $# -ge 3 ] || die "expected at least 3 arguments"
+  ext=$2 conf=$3 plugin=${4:-}
+  case $ext in /*/omarchy-web-theme/extension) ;; *) die "unexpected extension folder: $ext" ;; esac
+  case $ext in *[!A-Za-z0-9._/-]*) die "$ext has characters a flags file can't hold; load the extension by hand" ;; esac
+  case $1 in
+    add) add ;;
+    remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
+    *) die "unknown mode: $1" ;;
+  esac
+}
+main "$@"; exit

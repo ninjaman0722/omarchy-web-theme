@@ -1,0 +1,66 @@
+#!/bin/sh
+# Tests browser-flags.sh on made-up flags files in a throwaway folder.
+here=$(cd "$(dirname "$0")/.." && pwd)
+script=${1:-$here/browser-flags.sh}
+T=$(mktemp -d) || exit 1
+trap 'rm -rf -- "$T"' EXIT
+failed=0
+ok() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; failed=1; fi; }
+mkdir "$T/bin"
+printf '#!/bin/sh\necho "$*" >> "$NOTES"\n' > "$T/bin/omarchy-notification-send"
+for b in chromium brave brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
+chmod +x "$T/bin/"*
+fresh() {
+  H=$(mktemp -d "$T/h.XXXXXX"); C=$H/config; E=$H/share/omarchy-web-theme/extension; G=$H/plugin; NOTES=$H/notes
+  mkdir -p "$C" "$E" "$G"; echo '{}' > "$E/manifest.json"; : > "$NOTES"; export NOTES
+  F=$C/chromium-flags.conf
+}
+add() { e=$(PATH="$T/bin:$PATH" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
+remove() { e=$(WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
+conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
+
+fresh; conf '--load-extension=/a/one,/a/two' > "$F"; cp "$F" "$H/before"; cp "$F" "$C/brave-origin-flags.conf"; add
+ok "added to the end of the line, nothing else changed" '[ $rc = 0 ] && conf "--load-extension=/a/one,/a/two,$E" | cmp -s - "$F" && cmp -s "$F" "$C/brave-origin-flags.conf"'
+ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed Restart Chromium and Brave Origin to see it." ]'
+ok "no flags file is created" '[ ! -e "$C/brave-flags.conf" ]'
+i=$(stat -c %i "$F"); add
+ok "second run changes nothing and stays quiet" '[ "$i" = "$(stat -c %i "$F")" ] && [ $(wc -l < "$NOTES") = 1 ]'
+remove; ok "kept while the plugin is installed" 'grep -Fq "$E" "$F"'
+rmdir "$G"; remove
+ok "removing the plugin restores the files" 'cmp -s "$H/before" "$F" && cmp -s "$H/before" "$C/brave-origin-flags.conf" && [ ! -e "${E%/*}/.browsers" ]'
+add; ok "installing again adds it again" 'grep -Fq "$E" "$F"'
+cp "$H/before" "$F"; add; ok "taken out by the user: stays out" 'cmp -s "$H/before" "$F"'
+conf '--load-extension=/a/one' > "$C/brave-flags.conf"; add
+ok "a browser added later is picked up" 'grep -Fq "$E" "$C/brave-flags.conf" && cmp -s "$H/before" "$F"'
+
+fresh; printf '%s' '--ozone-platform=wayland' > "$F"; add
+ok "no such line, no final newline" '[ "$(cat "$F")" = "--ozone-platform=wayland
+--load-extension=$E" ]'
+rmdir "$G"; remove; ok "our own line goes away again" '[ "$(cat "$F")" = "--ozone-platform=wayland" ]'
+fresh; : > "$F"; add; ok "empty file" '[ "$(cat "$F")" = "--load-extension=$E" ]'
+fresh; conf '--load-extension=' > "$F"; add; ok "empty line" 'grep -Fxq -e "--load-extension=$E" "$F"'
+fresh; conf "--load-extension=$E,/a/one" > "$F"; rmdir "$G"; remove; ok "removed from the front" 'conf "--load-extension=/a/one" | cmp -s - "$F"'
+fresh; conf "--load-extension=/a/one,${E}2,$E,/a/two" > "$F"; rmdir "$G"; remove; ok "removed from the middle, similar name kept" 'conf "--load-extension=/a/one,${E}2,/a/two" | cmp -s - "$F"'
+fresh; conf "--load-extension=/a/one,$E" > "$F"; add; ok "already there: not added twice, no notification" 'conf "--load-extension=/a/one,$E" | cmp -s - "$F" && [ ! -s "$NOTES" ]'
+fresh; conf '#--load-extension=/a/one' > "$F"; add; ok "commented line is not used" 'grep -Fxq -e "#--load-extension=/a/one" "$F" && grep -Fxq -e "--load-extension=$E" "$F"'
+
+for l in '--load-extension="/a/one two"' '--load-extension=/a/one --mute-audio' '--mute-audio --load-extension=/a/one' '--load-extension /a/one' '--load-extension=/a/one # mine' "--load-extension=/a/one$(printf '\r')" '--load-extension=/a/one
+--load-extension=/a/two'; do
+  fresh; conf "$l" > "$F"; cp "$F" "$H/before"; add
+  ok "left alone, with a warning: $(printf %s "$l" | tr '\r\n' '^|')" 'cmp -s "$H/before" "$F" && [ -n "$e" ] && [ ! -s "$NOTES" ]'
+done
+
+fresh; mkdir "$H/dots"; conf '--load-extension=/a/one' > "$H/dots/c"; chmod 600 "$H/dots/c"; ln -s "$H/dots/c" "$F"; add
+ok "symlinked file: link and mode kept" '[ -L "$F" ] && grep -Fq "$E" "$H/dots/c" && [ "$(stat -c %a "$H/dots/c")" = 600 ]'
+fresh; conf '--load-extension=/a/one' > "$F"; chmod 666 "$F"; cp "$F" "$H/before"; add
+ok "file others can write to is left alone" 'cmp -s "$H/before" "$F" && [ -n "$e" ]'
+fresh; conf '--load-extension=/a/one' > "$F"; echo mine > "$H/victim"; ln -s "$H/victim" "${E%/*}/.browsers"; add
+ok "symlinked record refused" '[ $rc != 0 ] && [ "$(cat "$H/victim")" = mine ]'
+fresh; conf '--load-extension=/a/one' > "$F"; rm "$E/manifest.json"; cp "$F" "$H/before"; add
+ok "nothing added without an installed extension" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
+fresh; mkdir -p "$H/sp ace/omarchy-web-theme"; mv "$E" "$H/sp ace/omarchy-web-theme/"; E="$H/sp ace/omarchy-web-theme/extension"; conf '--load-extension=/a/one' > "$F"; cp "$F" "$H/before"; add
+ok "folder name a flags file can't hold" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
+ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
+
+[ $failed = 0 ] && echo "all passed" || echo FAILED
+exit $failed

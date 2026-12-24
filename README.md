@@ -7,24 +7,27 @@ Repaints every website with your current Omarchy theme, and follows you when you
 It has two parts:
 
 - **A browser extension** (`extension/`) for Chrome, Brave, Chromium and other Chromium browsers. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
-- **An Omarchy shell service** (`Service.qml` and `sync-extension.sh`) that copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
+- **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
 
 ## Install
 
-1. Add the plugin:
+```bash
+omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
+```
 
-   ```bash
-   omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
-   ```
+Then restart your browser when the notification asks for it. That's all for **Chromium, Brave and Brave Origin**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
-2. Load the extension into your browser. This is a one-time step; browsers don't let anything else do it for you.
-   1. Open `chrome://extensions` (or `brave://extensions`).
-   2. Turn on **Developer mode** (top right).
-   3. Click **Load unpacked**, press `Ctrl+L`, type `~/.local/share/omarchy-web-theme/extension` and pick it.
+Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser to get the new version.
 
-Open tabs pick up a theme switch the next time you focus them.
+### Google Chrome and other browsers
 
-After `omarchy plugin update`, the shell reloads the plugin, which copies the new version into the same folder. Then click the reload icon on the extension's card in `chrome://extensions`, and reload open tabs.
+Google Chrome ignores that line, and other Chromium browsers haven't been tested with it. The same goes if the plugin found something unexpected in your flags file and left it alone (the shell's log says so). Load the extension by hand, once:
+
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked**, press `Ctrl+L`, type `~/.local/share/omarchy-web-theme/extension` and pick it.
+
+After an update, click the reload icon on the extension's card there, and reload open tabs.
 
 ## Use
 
@@ -33,15 +36,17 @@ After `omarchy plugin update`, the shell reloads the plugin, which copies the ne
 
 ## Remove
 
-1. In `chrome://extensions`, click **Remove** on Omarchy Web Theme.
-2. Remove the plugin and the installed extension:
+```bash
+omarchy plugin remove ninjaman0722.web-theme
+```
 
-   ```bash
-   omarchy plugin remove ninjaman0722.web-theme
-   rm -r ~/.local/share/omarchy-web-theme
-   ```
+A few seconds later the plugin's entry is gone from the flags files, and the extension is gone the next time the browser starts. If you loaded it by hand, click **Remove** on its card in `chrome://extensions`.
 
-Nothing else is written.
+To delete the extension's files too, run this at least 10 seconds after the first command: `rm -r ~/.local/share/omarchy-web-theme`
+
+If your browser says "Failed to load extension" when it starts, its flags file still has the entry. Take `~/.local/share/omarchy-web-theme/extension` (written out in full there) off the `--load-extension=` line.
+
+To keep the plugin but not have it in one browser, take the entry out of that browser's flags file. It won't be added again.
 
 ## Permissions and privacy
 
@@ -49,7 +54,8 @@ Nothing else is written.
 - It collects nothing. The palette is read from a file in its own folder.
 - Small icons and logos from the site itself are read so they can be repainted. They normally come from the browser's cache; if not, the site is asked for them again. If the site redirects that request, for example to another server, it's not followed and the icon keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
-- The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning. It does nothing after that.
+- The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed, and if so takes its entry out again.
 
 ## Known limits
 
@@ -72,7 +78,7 @@ Nothing else is written.
 
 First, a quick check:
 
-1. Make sure you're up to date: run `omarchy plugin update`, click the reload icon on the extension's card in `chrome://extensions`, and reload the page.
+1. Make sure you're up to date: run `omarchy plugin update` and restart the browser (if you loaded the extension by hand, click the reload icon on its card in `chrome://extensions`, and reload the page).
 2. Turn the theme off for the site with the toolbar button. If the problem is still there, it isn't caused by this extension.
 3. See if it's one of the [known limits](#known-limits).
 

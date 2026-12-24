@@ -19,19 +19,19 @@ ok "fresh install" '[ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && cmp
 ok "no temp files left" '[ -z "$(find "$D" -name "*tmp*")" ]'
 a=$(state "$D"); run; rc=$?
 ok "second run changes nothing" '[ $rc = 0 ] && [ "$a" = "$(state "$D")" ]'
-echo "// v2" >> "$S/content.js"; mv "$S/background.js" "$S/worker.js"; run; rc=$?
-ok "upgrade replaces and removes our own files" '[ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && [ -f "$D/worker.js" ] && [ ! -e "$D/background.js" ]'
+echo "// v2" >> "$S/content.js"; mv "$S/background-2.js" "$S/worker.js"; run; rc=$?
+ok "upgrade replaces and removes our own files" '[ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && [ -f "$D/worker.js" ] && [ ! -e "$D/background-2.js" ]'
 echo mine > "$D/notes.txt"; echo mine > "$D/extra.js"; echo "// v3" >> "$S/content.js"; run; rc=$?
 ok "unrelated files are kept" '[ $rc = 0 ] && [ -f "$D/notes.txt" ] && [ -f "$D/extra.js" ] && cmp -s "$S/content.js" "$D/content.js"'
 
 # Killed halfway through an upgrade (at the third file put in place), and the
 # next start already brings a newer version.
 fresh; run; mkdir "$H/bin"
-for f in content.js background.js browser-manifest.json; do echo >> "$S/$f"; done
+for f in content.js background-2.js browser-manifest.json; do echo >> "$S/$f"; done
 printf '#!/bin/sh\necho x >> "%s"\n[ $(wc -l < "%s") -lt 3 ] || { kill -9 $PPID; exit 1; }\nexec "%s" "$@"\n' "$H/n" "$H/n" "$(command -v mv)" > "$H/bin/mv"; chmod +x "$H/bin/mv"
 PATH="$H/bin:$PATH" sh "$script" "$S" "$D" "$P" >/dev/null 2>&1; killed=$?
-for f in content.js background.js browser-manifest.json; do echo >> "$S/$f"; done; run; rc=$?
-ok "interrupted upgrade is picked up by a later version" '[ $killed = 137 ] && [ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && cmp -s "$S/background.js" "$D/background.js" && cmp -s "$S/browser-manifest.json" "$D/manifest.json"'
+for f in content.js background-2.js browser-manifest.json; do echo >> "$S/$f"; done; run; rc=$?
+ok "interrupted upgrade is picked up by a later version" '[ $killed = 137 ] && [ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && cmp -s "$S/background-2.js" "$D/background-2.js" && cmp -s "$S/browser-manifest.json" "$D/manifest.json"'
 
 for c in 1b9a361 935bb74 d857b66; do
   git -C "$here" cat-file -e $c 2>/dev/null || { echo "SKIP  upgrade from published $c (not in this clone)"; continue; }
