@@ -59,7 +59,7 @@ To keep the plugin but not have it in one browser, take the entry out of that br
 
 ## Known limits
 
-- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
+- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Ones that share a single image file with other icons (the name on wikipedia.org's front page) aren't. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
 - Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
 - Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
 - Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none, except that text moved inside an editor keeps the colors you gave it.

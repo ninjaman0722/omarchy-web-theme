@@ -361,7 +361,9 @@
   // Reading one from another server takes a new request that names this site,
   // so that only happens if the user turned it on (crossIcons, toolbar
   // button's menu). No request carries the page's address.
-  const ICON_MAX = 256;            // pixels of the image file, per side
+  const ICON_MAX = 1024;           // pixels of the image file, per side
+  const ICON_AREA = 512 * 1024;    // and in all
+  const PAINT_MAX = 768;           // pixels per side of a repainted copy
   const ICONS = 300;               // images looked at per page
   const LOADING = 6;               // at the same time
   const ICON_BYTES = 8 * 1024 ** 2; // kept: decoded images and repainted copies
@@ -446,11 +448,14 @@
 
   function measure(e, img) {
     const { naturalWidth: w, naturalHeight: h } = img;
-    if (!w || !h || w > ICON_MAX || h > ICON_MAX || iconBytes + w * h * 4 > ICON_BYTES) return;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || iconBytes + w * h * 4 > ICON_BYTES) return;
     try {
-      const x = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
-      x.drawImage(img, 0, 0, 32, 32);
-      const d = x.getImageData(0, 0, 32, 32).data;
+      // Looked at in a small copy, but not so small that thin letters fade.
+      const s = Math.min(160, Math.max(32, w, h)) / Math.max(w, h);
+      const sw = Math.ceil(w * s), sh = Math.ceil(h * s);
+      const x = new OffscreenCanvas(sw, sh).getContext('2d', { willReadFrequently: true });
+      x.drawImage(img, 0, 0, sw, sh);
+      const d = x.getImageData(0, 0, sw, sh).data;
       let clearPx = 0;
       const all = [], grey = [];
       for (let i = 0; i < d.length; i += 4) {
@@ -460,10 +465,16 @@
         all.push(p);
         if (!isChromatic(p)) grey.push(p);
       }
-      const oneTone = (ps) => { const l = ps.map(lstar); return ps.length > 0 && Math.max(...l) - Math.min(...l) < 35; };
-      if (clearPx <= 100) return;
-      e.mixed = !oneTone(all);
-      if (e.mixed && !(grey.length > all.length * 0.2 && oneTone(grey))) return;
+      // Give or take a few pixels where two colors blend.
+      const oneTone = (ps) => {
+        const l = ps.map(lstar).sort((a, b) => a - b), cut = Math.floor(l.length * 0.03);
+        return l.length > 0 && l[l.length - 1 - cut] - l[cut] < 35;
+      };
+      if (clearPx <= sw * sh * 0.1) return;
+      // Black next to navy is close in tone, but still lettering and a color.
+      const share = grey.length / all.length;
+      e.mixed = !oneTone(all) || (share > 0.2 && share < 0.8);
+      if (e.mixed && !(share > 0.2 && oneTone(grey))) return;
       e.ink = average(e.mixed ? grey : all);
       e.img = img;
       iconBytes += w * h * 4;
@@ -471,28 +482,15 @@
   }
 
   // The icon in another color, as a CSS image, or null if there's no room left.
-  // SVGs are drawn larger, to stay sharp.
+  // SVGs are drawn larger, to stay sharp, and big files smaller.
   function repaint(e, color, density = 1) {
     const key = css(color, 1) + density;
     if (!e.painted.has(key)) {
       if (iconBytes >= ICON_BYTES) return null;
-      const k = e.svg ? 3 : 1;
-      const cv = document.createElement('canvas');
-      cv.width = e.img.naturalWidth * k; cv.height = e.img.naturalHeight * k;
-      const x = cv.getContext('2d');
-      x.drawImage(e.img, 0, 0, cv.width, cv.height);
-      if (e.mixed) {
-        const id = x.getImageData(0, 0, cv.width, cv.height), d = id.data;
-        for (let i = 0; i < d.length; i += 4) {
-          if (d[i + 3] && !isChromatic({ r: d[i], g: d[i + 1], b: d[i + 2] })) { d[i] = color.r; d[i + 1] = color.g; d[i + 2] = color.b; }
-        }
-        x.putImageData(id, 0, 0);
-      } else {
-        x.globalCompositeOperation = 'source-in';
-        x.fillStyle = css(color, 1);
-        x.fillRect(0, 0, cv.width, cv.height);
-      }
-      const n = k * density, url = `url("${cv.toDataURL()}")`;
+      const { naturalWidth: w, naturalHeight: h } = e.img;
+      const k = Math.min(e.svg ? 3 : 1, PAINT_MAX / Math.max(w, h));
+      let url = draw(e, color, k), n = k * density;
+      if (url.length > URL_MAX) { url = draw(e, color, k / 2); n /= 2; }
       if (iconBytes + url.length > ICON_BYTES) return null;
       if (url.length > URL_MAX) { e.painted.set(key, ''); return null; }
       const image = n === 1 ? url : `image-set(${url} ${n}x)`;
@@ -500,6 +498,25 @@
       iconBytes += image.length;
     }
     return e.painted.get(key) || null;
+  }
+
+  function draw(e, color, k) {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(e.img.naturalWidth * k)); cv.height = Math.max(1, Math.round(e.img.naturalHeight * k));
+    const x = cv.getContext('2d');
+    x.drawImage(e.img, 0, 0, cv.width, cv.height);
+    if (e.mixed) {
+      const id = x.getImageData(0, 0, cv.width, cv.height), d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] && !isChromatic({ r: d[i], g: d[i + 1], b: d[i + 2] })) { d[i] = color.r; d[i + 1] = color.g; d[i + 2] = color.b; }
+      }
+      x.putImageData(id, 0, 0);
+    } else {
+      x.globalCompositeOperation = 'source-in';
+      x.fillStyle = css(color, 1);
+      x.fillRect(0, 0, cv.width, cv.height);
+    }
+    return `url("${cv.toDataURL()}")`;
   }
 
   // The color an icon should get, or null to leave it alone.
@@ -668,6 +685,11 @@
     if (el.localName === 'input' || el.localName === 'textarea') {
       const c = el.placeholder && parse(getComputedStyle(el, '::placeholder').color);
       if (c) pseudo.push(['::placeholder', [['color', css(mapFg(c, eff.orig, eff.mapped), 1)]]]);
+    }
+    // The sheet over the page behind a dialog. Dark ones work on any theme.
+    if ((el.popover || el.localName === 'dialog') && el.matches(':popover-open, :modal')) {
+      const c = parse(getComputedStyle(el, '::backdrop').backgroundColor);
+      if (c && lstar(c) > 50) pseudo.push(['::backdrop', [['background-color', css(P.bg, c.a)]]]);
     }
     for (const ps of ['::before', '::after']) {
       const pc = getComputedStyle(el, ps);
@@ -1158,6 +1180,10 @@
     for (const n of new Set([t, ...same])) stateRoot(up(n) || n);
   };
 
+  // Popovers open and close (:popover-open) without any attribute changing.
+  // This event comes just before, so they're redone before they're drawn.
+  const onToggle = (e) => { if (e.target.popover) stateRoot(e.target); };
+
   // :active applies to the pressed element and its ancestors. Focus moves
   // during the press too, so redo the same elements on release or the
   // pressed color sticks (also when released somewhere else).
@@ -1251,6 +1277,7 @@
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('focusout', onFocus, true);
     document.addEventListener('change', onChange, true);
+    document.addEventListener('beforetoggle', onToggle, true);
   }
 
   // ---------- base color ----------
@@ -1366,6 +1393,7 @@
       root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
+      root.addEventListener('beforetoggle', onToggle, true);
     }
   }
 
