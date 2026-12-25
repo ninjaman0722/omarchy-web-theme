@@ -47,15 +47,7 @@ omarchy plugin update ninjaman0722.web-theme
 
 Then close all of the browser's windows, web apps included, and open it again. If you loaded the extension by hand, click the reload icon on its card in `chrome://extensions` instead, and reload open tabs.
 
-### What's new in 0.4.1
-
-- Vivaldi, Helium and Microsoft Edge are set up automatically too. Edge needs one switch turned on.
-- More icons and logos are repainted: ones that start out hidden, such as in a phone menu, and ones the browser doesn't keep in its cache. Logos grow with the window.
-- Form fields change color as you type, and the area behind dialogs that fade in is themed.
-- Tabs opened while a site was turned off get the theme once it's on again.
-- Web components that swap their stylesheets get the theme back within a second.
-
-Older versions are in the [commit history](https://github.com/ninjaman0722/omarchy-web-theme/commits/main).
+What changed in each version is under [Releases](https://github.com/ninjaman0722/omarchy-web-theme/releases).
 
 ## Remove
 
