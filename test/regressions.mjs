@@ -624,6 +624,17 @@ for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], 
   if (light) await t(`icon cut-outs readable (${file})`, 'badge', async () => { const v = [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))]; return [Math.min(...v) >= 2.5, v.map((n) => n.toFixed(2)).join(' ')]; });
 }
 
+// Last, because it cuts the open tab off from the extension, as an update or turning it off does.
+await t('an open tab stays themed after the extension is reloaded', 'latecss', async () => {
+  const was = await cs('body', 'backgroundColor');
+  await worker(`void setTimeout(()=>chrome.runtime.reload(),100)`);
+  await sleep(1500);
+  await ev(`document.head.append(Object.assign(document.createElement('style'),{textContent:'.card{background:#fffbe6}'}));document.body.append(Object.assign(document.createElement('div'),{id:'nw',className:'card',textContent:'new'}))`);
+  await sleep(1200);
+  const v = [await cs('#lc', 'backgroundColor'), await cs('#nw', 'backgroundColor')];
+  return [was !== 'rgb(255, 255, 255)' && v.every((c) => c !== 'rgb(255, 251, 230)' && c !== 'rgba(0, 0, 0, 0)'), `page ${was}, ${v.join(' / ')}`];
+});
+
 page.ws.close(); server.close(); browser.kill();
 console.log(failed ? `${failed} FAILED` : 'all passed');
 process.exit(failed ? 1 : 0);

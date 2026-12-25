@@ -937,7 +937,8 @@
   // inherits from it. Styles written on the content would be saved with the
   // user's document (mail, posts, wiki pages), and editors like ProseMirror
   // redraw nodes whose attributes change, which we'd restyle, forever.
-  const shadowOf = (n) => n.shadowRoot || (SHADOW_HOST.test(n.localName) && chrome.dom?.openOrClosedShadowRoot(n)) || null;
+  // Once the extension is turned off or updated, chrome.dom throws in open tabs.
+  const shadowOf = (n) => n.shadowRoot || (SHADOW_HOST.test(n.localName) && chrome.runtime?.id && chrome.dom?.openOrClosedShadowRoot(n)) || null;
   const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
   function inEditor(n) {
     if (up(n)?.isContentEditable) return true;
