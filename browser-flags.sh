@@ -3,7 +3,7 @@
 # takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
-#        browser-flags.sh chrome <extension dir> <config dir>
+#        browser-flags.sh chrome|edge <extension dir> <config dir>
 #
 # These browsers start with the flags in a file in ~/.config, and Omarchy loads
 # its own extensions through the --load-extension= line there. Our folder is
@@ -15,11 +15,11 @@
 # - remove: does nothing if the plugin is still there and on a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
-# - Google Chrome ignores that line. If it's the default browser (or we can't
-#   tell which one is), one notification offers
-#   to help with loading the extension by hand; clicking it runs "chrome", which
-#   copies the folder's path, shows the steps and opens Chrome. Chrome doesn't
-#   let other programs open chrome://extensions.
+# - Google Chrome and Edge ignore that line. If one is the default browser (or
+#   Chrome is installed and we don't know the default), one notification offers
+#   to help with loading the extension by hand; clicking it runs "chrome" or
+#   "edge", which copies the folder's path, shows the steps and opens the
+#   browser. Neither lets other programs open its extensions page.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
@@ -134,7 +134,7 @@ add() {
   # One card, about the browser that's used. Without a default we know, all.
   default=$(omarchy-cmd-default-browser 2>/dev/null)
   case $default in
-    google-chrome.desktop) restart= ;;
+    google-chrome.desktop|microsoft-edge.desktop) restart= ;;
     chromium.desktop) only=Chromium ;;
     brave-browser.desktop) only=Brave ;;
     brave-origin.desktop) only='Brave Origin' ;;
@@ -145,19 +145,25 @@ add() {
   case ", $restart, " in *", ${only:-?}, "*) restart=$only ;; esac
   case $restart in *', '*) restart="${restart%, *} and ${restart##*, }" ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
-  case $default in ''|google-chrome.desktop) ;; *) return 0 ;; esac
-  if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
-    note google-chrome
-    notify "Web Theme in Google Chrome" "Chrome needs a few steps by hand. Click to start." --sticky --exec sh "$0" chrome "$ext" "$conf"
-  fi
+  case $default in
+    microsoft-edge.desktop) byhand edge ;;
+    ''|google-chrome.desktop) ! command -v google-chrome-stable >/dev/null || byhand chrome ;;
+  esac
 }
 
-chrome() {
+byhand() { # chrome or edge: offers help, once
+  if [ "$1" = edge ]; then n=microsoft-edge l='Microsoft Edge'; else n=google-chrome l='Google Chrome'; fi
+  if noted $n; then return; fi
+  note $n
+  notify "Web Theme in $l" "${l#* } needs a few steps by hand. Click to start." --sticky --exec sh "$0" "$1" "$ext" "$conf"
+}
+
+steps() { # browser, command, its extensions page
   printf %s "$ext" | wl-copy || die "could not copy $ext"
   # A card shows two lines.
-  notify "Folder copied. Now, in Chrome:" "1. chrome://extensions, Developer mode on
+  notify "Folder copied. Now, in $1:" "1. $3, Developer mode on
 2. Load unpacked, Ctrl+L, paste, Enter" --sticky
-  exec google-chrome-stable --new-window
+  exec "$2" --new-window
 }
 
 remove() {
@@ -178,6 +184,8 @@ remove() {
   done
   # A later install starts over.
   [ -L "$own" ] || rm -f -- "$own/.browsers"
+  # These stay on screen until they're clicked.
+  for n in 'Web Theme in ' 'Web Theme is installed' 'Folder copied. Now, in '; do omarchy-notification-dismiss "$n"; done
 }
 
 # Read to the end before doing anything: the plugin folder, this file included,
@@ -189,7 +197,8 @@ main() {
   case $ext in *[!A-Za-z0-9._/-]*) die "$ext has characters a flags file can't hold; load the extension by hand" ;; esac
   case $1 in
     add) add ;;
-    chrome) chrome ;;
+    chrome) steps Chrome google-chrome-stable chrome://extensions ;;
+    edge) steps Edge microsoft-edge-stable edge://extensions ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
     *) die "unknown mode: $1" ;;
   esac
