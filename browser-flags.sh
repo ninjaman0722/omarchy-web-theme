@@ -5,9 +5,10 @@
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
 #        browser-flags.sh chrome <extension dir> <config dir>
 #
-# Omarchy starts these browsers with the flags in ~/.config/<name>-flags.conf
-# and loads its own extensions through the --load-extension= line there. Our
-# folder is added to that line; nothing else in the file is changed.
+# These browsers start with the flags in a file in ~/.config, and Omarchy loads
+# its own extensions through the --load-extension= line there. Our folder is
+# added to that line; nothing else in the file is changed. If the browser is
+# installed but has no such file, one is made, and deleted again on removal.
 #
 # - add: once per file, noted in omarchy-web-theme/.browsers. If the user takes
 #   it out again, it stays out.
@@ -22,7 +23,17 @@
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
-names='chromium brave brave-origin' # the ones this was tested with
+names='chromium brave brave-origin vivaldi helium' # the ones this was tested with
+about() { # name: sets the flags file, command and label
+  f=$conf/$1-flags.conf cmd=$1
+  case $1 in
+    chromium) label=Chromium ;;
+    brave) label=Brave ;;
+    brave-origin) label='Brave Origin' ;;
+    vivaldi) label=Vivaldi cmd=vivaldi-stable f=$conf/vivaldi-stable.conf ;;
+    helium) label=Helium cmd=helium-browser f=$conf/helium-browser-flags.conf ;;
+  esac
+}
 flag='--load-extension='
 
 warn() { echo "browser-flags: $*" >&2; }
@@ -108,16 +119,17 @@ add() {
   fi
   restart= only=
   for n in $names; do
-    f=$conf/$n-flags.conf
-    [ -e "$f" ] || continue
     if noted "$n"; then continue; fi
+    about "$n"
+    if [ ! -e "$f" ]; then
+      command -v "$cmd" >/dev/null && [ ! -L "$f" ] && private "$conf" || continue
+      note "$n made"
+      (set -C; : > "$f") || continue
+    fi
     change add "$f"; r=$?
     [ $r -ne 1 ] || continue
     note "$n"
-    if [ $r -eq 0 ] && command -v "$n" >/dev/null; then
-      case $n in chromium) l=Chromium ;; brave) l=Brave ;; *) l='Brave Origin' ;; esac
-      restart="$restart${restart:+ and }$l"
-    fi
+    if [ $r -eq 0 ] && command -v "$cmd" >/dev/null; then restart="$restart${restart:+, }$label"; fi
   done
   # One card, about the browser that's used. Without a default we know, all.
   default=$(omarchy-cmd-default-browser 2>/dev/null)
@@ -126,9 +138,12 @@ add() {
     chromium.desktop) only=Chromium ;;
     brave-browser.desktop) only=Brave ;;
     brave-origin.desktop) only='Brave Origin' ;;
+    vivaldi-stable.desktop) only=Vivaldi ;;
+    helium.desktop) only=Helium ;;
     *) default= ;;
   esac
-  case " and $restart and " in *" and ${only:-?} and "*) restart=$only ;; esac
+  case ", $restart, " in *", ${only:-?}, "*) restart=$only ;; esac
+  case $restart in *', '*) restart="${restart%, *} and ${restart##*, }" ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
   case $default in ''|google-chrome.desktop) ;; *) return 0 ;; esac
   if command -v google-chrome-stable >/dev/null && ! noted google-chrome; then
@@ -152,11 +167,16 @@ remove() {
     omarchy-shell shell listPlugins 2>/dev/null |
       jq -e --arg id "${plugin##*/}" 'any(.[]; .id == $id and .enabled == false)' >/dev/null 2>&1 || return 0
   fi
+  own=${ext%/extension}
+  record=$own/.browsers
   for n in $names; do
-    [ ! -e "$conf/$n-flags.conf" ] || change remove "$conf/$n-flags.conf"
+    about "$n"
+    [ -e "$f" ] || continue
+    change remove "$f"
+    # Made by us and nothing added since.
+    if [ ! -L "$f" ] && [ ! -s "$f" ] && noted "$n made"; then rm -f -- "$f"; fi
   done
   # A later install starts over.
-  own=${ext%/extension}
   [ -L "$own" ] || rm -f -- "$own/.browsers"
 }
 

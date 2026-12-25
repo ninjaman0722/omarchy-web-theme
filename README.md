@@ -6,7 +6,7 @@ Repaints every website with your current Omarchy theme, and follows you when you
 
 It has two parts:
 
-- **A browser extension** (`extension/`) for Chromium and Brave. Google Chrome, Edge, Vivaldi and Helium also work, with a few extra steps. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
+- **A browser extension** (`extension/`) for Chromium, Brave, Vivaldi and Helium. Google Chrome and Edge also work, with a few extra steps. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
 - **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
 
 ## Install
@@ -15,13 +15,13 @@ It has two parts:
 omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
 ```
 
-Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave and Brave Origin**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
+Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave, Brave Origin, Vivaldi and Helium**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
 Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser the same way to get the new version.
 
 ### Also works, with a few extra steps
 
-In **Google Chrome, Microsoft Edge, Vivaldi and Helium** you load the extension by hand, once. The same goes for Brave if you installed it without Omarchy's installer (there's no `~/.config/brave-flags.conf` then).
+**Google Chrome and Microsoft Edge** ignore that line, so there you load the extension by hand, once.
 
 If Google Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
 
@@ -62,7 +62,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Small icons and logos from the site itself are read so they can be repainted. They're only taken from the browser's cache, so nothing is requested for this. An icon the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf` and `brave-origin-flags.conf`, if they exist, it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome; it doesn't change anything of Chrome's.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf` and `helium-browser-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome; it doesn't change anything of Chrome's.
 
 ## Known limits
 

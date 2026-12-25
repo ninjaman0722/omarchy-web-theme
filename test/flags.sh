@@ -9,7 +9,7 @@ ok() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; failed=1; fi; }
 mkdir "$T/bin"
 printf '#!/bin/sh\necho "$*" >> "$NOTES"\n' > "$T/bin/omarchy-notification-send"
 printf '#!/bin/sh\n' > "$T/bin/omarchy-notification-wait"
-for b in chromium brave brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
+for b in chromium brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
 chmod +x "$T/bin/"*
 fresh() {
   H=$(mktemp -d "$T/h.XXXXXX"); C=$H/config; E=$H/share/omarchy-web-theme/extension; G=$H/plugin; NOTES=$H/notes
@@ -26,7 +26,7 @@ mkdir "$T/jq"; ln -s "$(command -v jq)" "$T/jq/jq"
 fresh; conf '--load-extension=/a/one,/a/two' > "$F"; cp "$F" "$H/before"; cp "$F" "$C/brave-origin-flags.conf"; add
 ok "added to the end of the line, nothing else changed" '[ $rc = 0 ] && conf "--load-extension=/a/one,/a/two,$E" | cmp -s - "$F" && cmp -s "$F" "$C/brave-origin-flags.conf"'
 ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium and Brave Origin windows, web apps too, then open the browser again." ]'
-ok "no flags file is created" '[ ! -e "$C/brave-flags.conf" ]'
+ok "no flags file is made for browsers that aren't installed" '[ $(ls "$C" | wc -l) = 2 ]'
 i=$(stat -c %i "$F"); add
 ok "second run changes nothing and stays quiet" '[ "$i" = "$(stat -c %i "$F")" ] && [ $(wc -l < "$NOTES") = 1 ]'
 remove; ok "kept while the plugin is installed" 'grep -Fq "$E" "$F"'
@@ -42,6 +42,7 @@ cp "$H/before" "$F"; add; ok "taken out by the user: stays out" 'cmp -s "$H/befo
 conf '--load-extension=/a/one' > "$C/brave-flags.conf"; add
 ok "a browser added later is picked up" 'grep -Fq "$E" "$C/brave-flags.conf" && cmp -s "$H/before" "$F"'
 
+rm "$T/bin/brave-origin"
 fresh; printf '%s' '--ozone-platform=wayland' > "$F"; add
 ok "no such line, no final newline" '[ "$(cat "$F")" = "--ozone-platform=wayland
 --load-extension=$E" ]'
@@ -70,13 +71,14 @@ ok "nothing added without an installed extension" '[ $rc != 0 ] && cmp -s "$H/be
 fresh; mkdir -p "$H/sp ace/omarchy-web-theme"; mv "$E" "$H/sp ace/omarchy-web-theme/"; E="$H/sp ace/omarchy-web-theme/extension"; conf '--load-extension=/a/one' > "$F"; cp "$F" "$H/before"; add
 ok "folder name a flags file can't hold" '[ $rc != 0 ] && cmp -s "$H/before" "$F"'
 printf '#!/bin/sh\n' > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/google-chrome-stable"
-fresh; add; add
+mv "$T/bin/chromium" "$T/chromium"; fresh; add; add; mv "$T/chromium" "$T/bin/chromium"
 ok "only Chrome: one notification that opens the steps" '[ $rc = 0 ] && [ "$(cat "$NOTES")" = "Web Theme in Google Chrome Chrome needs a few steps by hand. Click to start. --sticky --exec sh $script chrome $E $C" ]'
 printf '#!/bin/sh\ncat > "%s"\n' "$T/clip" > "$T/bin/wl-copy"; printf '#!/bin/sh\necho "$*" > "%s"\n' "$T/opened" > "$T/bin/google-chrome-stable"; chmod +x "$T/bin/wl-copy"; : > "$NOTES"
 PATH="$T/bin:$T/tools" sh "$script" chrome "$E" "$C"
 ok "clicking it copies the folder, shows the steps and opens Chrome" '[ "$(cat "$T/clip")" = "$E" ] && grep -q "chrome://extensions" "$NOTES" && grep -q -e --sticky "$NOTES" && [ -e "$T/opened" ]'
 fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/chrome-flags.conf"; cp "$F" "$H/before"; add
 ok "Chrome and Chromium: a notification each, Chrome's file untouched" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium windows" "$NOTES" && cmp -s "$H/before" "$C/chrome-flags.conf"'
+cp "$T/bin/chromium" "$T/bin/brave-origin"
 isdefault() { printf '#!/bin/sh\necho %s\n' "$1" > "$T/bin/omarchy-cmd-default-browser"; chmod +x "$T/bin/omarchy-cmd-default-browser"; }
 two() { fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/brave-origin-flags.conf"; }
 two; isdefault google-chrome.desktop; add
@@ -89,6 +91,21 @@ two; isdefault firefox.desktop; add
 ok "another default: a card for each" '[ $(wc -l < "$NOTES") = 2 ] && grep -Fq "close all Chromium and Brave Origin windows" "$NOTES"'
 two; isdefault google-chrome-beta.desktop; add
 ok "a Chrome we can't open is the default: the others still get their card" 'grep -Fq "close all Chromium and Brave Origin windows" "$NOTES"'
+rm "$T/bin/omarchy-cmd-default-browser" "$T/bin/google-chrome-stable"
+for b in brave vivaldi-stable helium-browser; do printf '#!/bin/sh\n' > "$T/bin/$b"; chmod +x "$T/bin/$b"; done
+V=vivaldi-stable.conf; U=helium-browser-flags.conf
+fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/brave-origin-flags.conf"; add
+ok "installed browsers without a flags file get one" 'for x in brave-flags.conf $V $U; do [ "$(cat "$C/$x")" = "--load-extension=$E" ] || exit 1; done'
+ok "one notification names them all" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium, Brave, Brave Origin, Vivaldi and Helium windows, web apps too, then open the browser again." ]'
+echo --mute-audio >> "$C/$U"; rmdir "$G"; remove
+ok "removing deletes the files we made, unless something was added" '[ ! -e "$C/brave-flags.conf" ] && [ ! -e "$C/$V" ] && [ "$(cat "$C/$U")" = --mute-audio ] && [ -e "$F" ]'
+fresh; conf '--load-extension=/a/one' > "$C/$V"; cp "$C/$V" "$H/before"; : > "$C/$U"; add
+ok "existing Vivaldi and Helium files are used" 'grep -Fxq -e "--load-extension=/a/one,$E" "$C/$V" && grep -Fq "$E" "$C/$U"'
+rm "$C/brave-flags.conf"; add; ok "a file we made and the user deleted stays away" '[ ! -e "$C/brave-flags.conf" ]'
+rmdir "$G"; remove; ok "the user's own files stay, even an empty one" 'cmp -s "$H/before" "$C/$V" && [ -e "$C/$U" ]'
+fresh; ln -s "$H/nowhere" "$C/$V"; add; ok "a dangling link is left alone" '[ ! -e "$H/nowhere" ] && [ -L "$C/$V" ]'
+fresh; isdefault vivaldi-stable.desktop; add; ok "Vivaldi is the default: only its card" '[ $(wc -l < "$NOTES") = 1 ] && grep -Fq "close all Vivaldi windows" "$NOTES"'
+fresh; isdefault helium.desktop; add; ok "Helium is the default: only its card" 'grep -Fq "close all Helium windows" "$NOTES"'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED
