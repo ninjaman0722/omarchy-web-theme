@@ -1480,6 +1480,7 @@
 
   const onImageLoad = (e) => { if (e.target.tagName === 'IMG') schedule(e.target, 'single'); };
   const watchedRoots = new WeakSet();
+  const shadowRefs = new Set(); // the shadow roots among them
   function watchRoot(root) {
     if (!observer || watchedRoots.has(root)) return;
     watchedRoots.add(root);
@@ -1488,6 +1489,7 @@
     // document as mouseover/mouseout (both retarget to the host), so listen
     // inside the shadow root too.
     if (root instanceof ShadowRoot) {
+      shadowRefs.add(new WeakRef(root));
       root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
@@ -1609,8 +1611,17 @@
       noDataImages = true;
       schedule(null, 'full');
     });
-    // A page that replaces its stylesheet list drops ours, without any event.
-    setInterval(() => { if (!off && !document.hidden) adopt(document); }, 1000);
+    // A page or component that replaces its stylesheet list drops ours, without
+    // any event. A component's new sheets can bring new colors too.
+    setInterval(() => {
+      if (off || document.hidden) return;
+      adopt(document);
+      for (const ref of shadowRefs) {
+        const root = ref.deref();
+        if (!root) shadowRefs.delete(ref);
+        else if (sheet && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { adopt(root); schedule(root.host); }
+      }
+    }, 1000);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => schedule(null, 'full'));
   }
 

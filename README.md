@@ -78,7 +78,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - A page that waits for a color fade to finish before doing something may wait forever. Other fades aren't affected.
 - Colors a site changes by script without touching the page's elements (CSS rules inserted directly, a checkbox unchecked by code) show once you move the mouse over them.
 - When one element's state recolors a different one (`.on ~ .panel`), it's missed if the site loads that CSS from another domain.
-- A web component that replaces its own stylesheets while open loses the theme until you move the mouse over it. Inside components, colors a site forces with `!important` in a cascade layer stay as they are.
+- A web component that replaces its own stylesheets while open loses the theme for up to a second. Inside components, colors a site forces with `!important` in a cascade layer stay as they are.
 - The first page after starting the browser can flash briefly.
 - Theming happens while the page loads, which costs processor time on very large pages (YouTube, Amazon).
 - If a site looks wrong, turn the theme off for that site with the toolbar button, and please [report it](#report-a-problem).
