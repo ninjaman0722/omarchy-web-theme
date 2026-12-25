@@ -45,6 +45,8 @@ The same steps should work in other Chromium-based browsers (not tested), or if 
 omarchy plugin update ninjaman0722.web-theme
 ```
 
+Omarchy first shows everything that changed in the plugin's files, which can be long. Press `q` to leave that text, then confirm the update. To skip both, add `--yes` to the command.
+
 Then close all of the browser's windows, web apps included, and open it again. If you loaded the extension by hand, click the reload icon on its card in `chrome://extensions` instead, and reload open tabs.
 
 What changed in each version is under [Releases](https://github.com/ninjaman0722/omarchy-web-theme/releases).
