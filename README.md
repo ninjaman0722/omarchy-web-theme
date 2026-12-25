@@ -6,7 +6,7 @@ Repaints every website with your current Omarchy theme, and follows you when you
 
 It has two parts:
 
-- **A browser extension** (`extension/`) for Chromium and Brave, and optionally Google Chrome. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
+- **A browser extension** (`extension/`) for Chromium and Brave. Google Chrome, Edge, Vivaldi and Helium also work, with a few extra steps. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
 - **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
 
 ## Install
@@ -19,18 +19,20 @@ Then restart your browser when the notification asks for it (it names your defau
 
 Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser the same way to get the new version.
 
-### Google Chrome
+### Also works, with a few extra steps
 
-Optional: the extension also works in Google Chrome, but Chrome ignores that line, so there you load it by hand, once. If Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
+In **Google Chrome, Microsoft Edge, Vivaldi and Helium** you load the extension by hand, once. The same goes for Brave if you installed it without Omarchy's installer (there's no `~/.config/brave-flags.conf` then).
+
+If Google Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
 
 1. Go to `chrome://extensions`. (Chrome doesn't let other programs open that page.)
-2. Turn on **Developer mode** (top right).
+2. Turn on **Developer mode** (top right; in Edge, bottom left).
 3. Click **Load unpacked**, press `Ctrl+L`, paste the path and press Enter. Without the notification, type `~/.local/share/omarchy-web-theme/extension`.
-4. Confirm the folder.
+4. Click **Choose**. The folder may be shown as empty, because only folders are listed; that's fine.
 
-The same steps should work in other Chromium browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
+The same steps should work in other Chromium-based browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
 
-After an update, click the reload icon on the extension's card there, and reload open tabs.
+After an update, click the reload icon (**Reload** in Edge) on the extension's card there, and reload open tabs.
 
 ## Use
 
