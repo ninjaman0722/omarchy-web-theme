@@ -158,6 +158,10 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   own: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   csp: `<style>#a{width:20px;height:20px;background:url("/icon.svg") no-repeat}</style><body style="${L}"><div id=a></div>`,
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
+  sheet: `<style>.s{width:20px;height:20px;background:url("/sheet.svg") no-repeat;margin:4px}#b{background-position:0 -20px}#dark{background:#111;padding:1px}#c{background-position:0 -40px}#two{background-position:0 -60px}#d{width:10px;height:10px;background-size:10px 40px}#e::before{content:"";display:block;width:20px;height:20px;background:url("/sheet.svg") 0 0 no-repeat}#g{background-image:linear-gradient(transparent,transparent),url("/sheet.svg")}</style><body style="${L}"><div id=a class=s></div><div id=dark><div id=b class=s></div></div><div id=c class=s></div><div id=two class=s></div><div id=d class=s></div><div id=e></div><div id=g class=s></div>`,
+  bighover: `<style>#big:hover .t{color:#cf222e}#big:hover .n{background:#fffbe6}#big:not(:hover) .o{color:#1a7f37}</style><body style="${L}"><div id=big><p class=t id=t>title <b id=tb>bold</b></p><p class=n id=n>note</p><p class=o id=o>other</p><p id=over>hover here</p>${'<i>x</i> '.repeat(600)}</div>`,
+  shlayer: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<style>@layer a{p{background:#fffbe6 !important;color:#111 !important}}</style><p id=p>x</p><b id=q>y</b>'</script>`,
+  reset: `<style>input:checked+.s{background:#cf222e}.s{display:inline-block;width:40px;height:20px;background:#ccc}</style><body style="${L}"><form id=f><input type=checkbox id=i><span class=s id=s></span></form>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0;
@@ -171,6 +175,7 @@ const server = http.createServer((q, s) => {
     s.setHeader('vary', 'Origin');
     const r = { p, cors: !!q.headers.origin, referer: q.headers.referer };
     svgLog.push(r);
+    if (p === 'sheet.svg') return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="80">${['#222', '#fff', '#dc2828', '#069'].map((c, i) => `<path fill="${c}" d="M2 ${i * 20 + 2}h16v6h-16z"/>`).join('')}<path fill="#900" d="M12 62h6v6h-6z"/></svg>`);
     if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
     if (p === 'huge.svg') { s.setHeader('access-control-allow-origin', '*'); s.end(ICON.replace('<path', `<!--${'x'.repeat(300000)}--><path`)); return; }
     if (p === 'captcha.svg') {
@@ -623,6 +628,27 @@ for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], 
   await t(`nested cards and buttons readable (${file})`, 'nested3', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const g = (s, p) => cs(s, p); const c1 = await g('#c1', 'backgroundColor'), c2 = await g('#c2', 'backgroundColor'), b1 = await g('#c1', 'borderTopColor'); const btn = Math.min(ctr(await g('#red', 'backgroundColor'), await g('#red', 'color')), ctr(await g('#grn', 'backgroundColor'), await g('#grn', 'color'))); return [c1 !== c2 && b1 !== c1 && btn >= 3, `c1 ${c1} c2 ${c2} border ${b1} worst button ${btn.toFixed(2)}:1`]; });
   if (light) await t(`icon cut-outs readable (${file})`, 'badge', async () => { const v = [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))]; return [Math.min(...v) >= 2.5, v.map((n) => n.toFixed(2)).join(' ')]; });
 }
+
+// Several icons in one file: each follows the place it's shown.
+copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+await go('text'); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+const painted = async (sel, dx, dy) => { const r = await ev(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return [r.x,r.y]})()`); return [...await colorsIn(r[0] + dx, r[1] + dy, 2, 2)][0]; };
+const near = (a, b) => a.split(',').every((v, i) => Math.abs(v - b.split(',')[i]) <= 2); // some browsers add noise to images
+await t('icons that share a file are repainted one by one', 'sheet', async () => {
+  await sleep(600);
+  const v = [await painted('#a', 8, 4), await painted('#e', 8, 4), await painted('#g', 8, 4), await painted('#d', 4, 2), await painted('#c', 8, 4), await painted('#two', 6, 4), await painted('#two', 14, 4)];
+  const b = await painted('#b', 8, 4), bg = await painted('#dark', 1, 1), n = (c) => ctr(`rgb(${b})`, `rgb(${c})`);
+  return [v.slice(0, 4).every((c) => near(c, '216,222,233')) && near(v[4], '220,40,40') && near(v[5], '0,102,153') && near(v[6], '153,0,0') && n(bg) >= 3, `${v.join(' ')} | on dark ${b} over ${bg}`];
+});
+await t('a shared icon file the page moves keeps showing', 'sheet', async () => { await sleep(600); await ev(`a.style.backgroundPosition='0 -40px'`); await sleep(300); const v = await painted('#a', 8, 4); return [near(v, '220,40,40'), v]; });
+await t('hovering a big container recolors what is inside', 'bighover', async () => {
+  const all = async () => [await cs('#t', 'color'), await cs('#tb', 'color'), await cs('#n', 'backgroundColor'), await cs('#o', 'color')];
+  const x = await all(); await move(...await mid('#over')); const y = await all(); await move(1100, 890); await ev(`document.body.style.paddingTop='1px'`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 3, y: 3 }); await sleep(300); const z = await all();
+  return [y[0] === RED && y[1] === RED && y[2] !== 'rgb(255, 251, 230)' && y[2] !== x[2] && y[3] === FG && x[3] !== FG && x.join() === z.join(), `${x.join(' ')} -> ${y.join(' ')} -> ${z.join(' ')}`];
+});
+await t("a component's !important in a cascade layer is themed", 'shlayer', async () => { const v = await ev(`['p','q'].map(i=>getComputedStyle(h.shadowRoot.getElementById(i)).backgroundColor+' '+h.shadowRoot.getElementById(i).hasAttribute('style')).join(' / ')`); return [!v.includes('255, 251, 230') && v.endsWith('false'), v]; });
+await t('resetting a form resets its colors', 'reset', async () => { const [x, y] = await mid('#i'), a = await cs('#s', 'backgroundColor'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await move(1100, 850); const b = await cs('#s', 'backgroundColor'); await ev('f.reset()'); await sleep(300); const c = await cs('#s', 'backgroundColor'); return [b === RED && a === c, `${a} -> ${b} -> ${c}`]; });
 
 // Last, because it cuts the open tab off from the extension, as an update or turning it off does.
 await t('an open tab stays themed after the extension is reloaded', 'latecss', async () => {

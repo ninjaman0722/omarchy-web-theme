@@ -392,13 +392,13 @@
     let e = icons.get(key);
     if (!e) {
       if ((!direct && refused.has(host)) || icons.size >= ICONS || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
-      icons.set(key, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
+      icons.set(key, e = { waiting: new Set(), painted: new Map(), parts: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
       let tries = 0;
       const finish = () => {
         const { waiting } = e;
         e.waiting = null;
         loading--;
-        if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, n.tagName === 'IMG' ? 'single' : 'tree'));
+        if (e.ink || e.img) waiting.forEach((n) => n.isConnected && schedule(n, n.tagName === 'IMG' ? 'single' : 'tree'));
         loadNext();
       };
       const load = direct ? () => {
@@ -439,7 +439,7 @@
       loadNext();
     }
     e.waiting?.add(el);
-    return e.ink ? e : null;
+    return e.ink || e.img ? e : null;
   }
 
   // An image file as a data: URL, so that showing it makes no request.
@@ -465,9 +465,9 @@
 
   // Copies in the previous theme's colors are never used again.
   function dropPainted() {
-    for (const e of icons.values()) {
-      for (const v of e.painted.values()) iconBytes -= v?.url.length || 0;
-      e.painted.clear();
+    for (const e of icons.values()) for (const x of [e, ...e.parts.values()]) {
+      for (const v of x?.painted.values() || []) iconBytes -= v?.url.length || 0;
+      x?.painted.clear();
     }
   }
 
@@ -475,38 +475,89 @@
     const { naturalWidth: w, naturalHeight: h } = img;
     if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || (keep && iconBytes + w * h * 4 > ICON_BYTES)) return;
     try {
-      // Looked at in a small copy, but not so small that thin letters fade.
-      const s = Math.min(160, Math.max(32, w, h)) / Math.max(w, h);
-      const sw = Math.ceil(w * s), sh = Math.ceil(h * s);
-      const x = new OffscreenCanvas(sw, sh).getContext('2d', { willReadFrequently: true });
-      x.drawImage(img, 0, 0, sw, sh);
-      const d = x.getImageData(0, 0, sw, sh).data;
-      let clearPx = 0;
-      const all = [], grey = [];
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 25) clearPx++;
-        if (d[i + 3] < 200) continue;
-        const p = { r: d[i], g: d[i + 1], b: d[i + 2], a: 1 };
-        all.push(p);
-        if (!isChromatic(p)) grey.push(p);
-      }
-      // Give or take a few pixels where two colors blend.
-      const oneTone = (ps) => {
-        const l = ps.map(lstar).sort((a, b) => a - b), cut = Math.floor(l.length * 0.03);
-        return l.length > 0 && l[l.length - 1 - cut] - l[cut] < 35;
-      };
-      // Black next to navy is close in tone, but still lettering and a color.
-      const share = grey.length / all.length;
-      e.mixed = !oneTone(all) || (share > 0.2 && share < 0.8);
-      // Round photos are see-through in the corners only (21%).
-      if (clearPx <= sw * sh * (e.mixed ? 0.25 : 0.1)) return;
-      if (e.mixed && !(share > 0.2 && oneTone(grey))) return;
-      e.ink = average(e.mixed ? grey : all);
-      if (!e.mixed && share < 0.8 && !isChromatic(e.ink)) return e.ink = null; // navy and red aren't grey
-      if (!keep) return; // the page's own element is drawn from
-      e.img = img;
+      const seeThrough = judge(e, img);
+      if (!keep || !seeThrough) return; // the page's own element is drawn from
+      e.img = img; // also without a tone: it can hold several icons, see cutOut
       iconBytes += w * h * 4;
     } catch {} // not ours to read
+  }
+
+  // Sets e.ink, the tone to repaint, if this part of an image is an icon or
+  // logo. Returns false if it's (nearly) without see-through parts.
+  function judge(e, img, part) {
+    const [left, top, w, h] = part || [0, 0, img.naturalWidth, img.naturalHeight];
+    // Looked at in a small copy, but not so small that thin letters fade.
+    const s = Math.min(160, Math.max(32, w, h)) / Math.max(w, h);
+    const sw = Math.ceil(w * s), sh = Math.ceil(h * s);
+    const x = new OffscreenCanvas(sw, sh).getContext('2d', { willReadFrequently: true });
+    // A 2x <img> gives its size in CSS pixels, but is cut in its file's pixels.
+    if (part) x.drawImage(img, left, top, w, h, 0, 0, sw, sh);
+    else x.drawImage(img, 0, 0, sw, sh);
+    const d = x.getImageData(0, 0, sw, sh).data;
+    let clearPx = 0;
+    const all = [], grey = [];
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 25) clearPx++;
+      if (d[i + 3] < 200) continue;
+      const p = { r: d[i], g: d[i + 1], b: d[i + 2], a: 1 };
+      all.push(p);
+      if (!isChromatic(p)) grey.push(p);
+    }
+    // Give or take a few pixels where two colors blend.
+    const oneTone = (ps) => {
+      const l = ps.map(lstar).sort((a, b) => a - b), cut = Math.floor(l.length * 0.03);
+      return l.length > 0 && l[l.length - 1 - cut] - l[cut] < 35;
+    };
+    // Black next to navy is close in tone, but still lettering and a color.
+    const share = grey.length / all.length;
+    e.mixed = !oneTone(all) || (share > 0.2 && share < 0.8);
+    const seeThrough = clearPx > sw * sh * 0.1;
+    // Round photos are see-through in the corners only (21%).
+    if (!seeThrough || (e.mixed && clearPx <= sw * sh * 0.25)) return seeThrough;
+    if (e.mixed && !(share > 0.2 && oneTone(grey))) return true;
+    const ink = average(e.mixed ? grey : all);
+    // Red and blue can be equally dark, and still are two colors.
+    const hue = hsl(ink).h, off = (p) => { const d = Math.abs(hsl(p).h - hue); return Math.min(d, 360 - d) > 40; };
+    if (!e.mixed && share < 0.8 && all.filter((p) => isChromatic(p) && off(p)).length > all.length * 0.1) return true;
+    if (e.mixed || share >= 0.8 || isChromatic(ink)) e.ink = ink; // navy and red aren't grey
+    return true;
+  }
+
+  // Many icons in one file: the part of the image an element shows, as
+  // [x, y, width, height] in the image's own pixels. Null if it shows all of
+  // it, or if that can't be told.
+  function shownPart(cs, img, density) {
+    const { naturalWidth: nw, naturalHeight: nh } = img;
+    const size = oneValue(cs.backgroundSize), [bw, bh] = size.split(' '), px = (v) => (/^-?[\d.]+px$/.test(v) ? parseFloat(v) : NaN);
+    let w = nw / density, h = nh / density;
+    if (size !== 'auto' && size !== 'auto auto') {
+      const sw = px(bw), sh = px(bh);
+      w = sw || (sh * nw) / nh; h = sh || (sw * nh) / nw;
+    }
+    // The box the image is placed in: without borders, with padding.
+    const box = ['width', 'height'].map((side, i) => {
+      const [a, b] = i ? ['top', 'bottom'] : ['left', 'right'], n = (p) => parseFloat(cs[p]) || 0;
+      return n(side) + (cs.boxSizing === 'border-box' ? -n(`border-${a}-width`) - n(`border-${b}-width`) : n(`padding-${a}`) + n(`padding-${b}`));
+    });
+    const at = oneValue(cs.backgroundPosition).split(' ').map((v, i) => (/^[\d.]+%$/.test(v) ? (box[i] - [w, h][i]) * parseFloat(v) / 100 : px(v)));
+    const x = Math.max(0, -at[0]), y = Math.max(0, -at[1]);
+    const pw = Math.min(w, box[0] - at[0]) - x, ph = Math.min(h, box[1] - at[1]) - y;
+    if (at.length !== 2 || !(pw >= 1 && ph >= 1) || (pw > w - 1 && ph > h - 1)) return null;
+    const part = [x * nw / w, y * nh / h, pw * nw / w, ph * nh / h].map(Math.round);
+    return part[2] && part[3] ? part : null;
+  }
+
+  // That part as an icon of its own, or null if it isn't one. Its repainted
+  // copy is the whole file with only this part changed, so that nothing goes
+  // missing if the page then shows another part of it.
+  function cutOut(e, part) {
+    const key = part.join();
+    if (!e.parts.has(key)) {
+      const p = { part, img: e.img, svg: e.svg, painted: new Map() };
+      judge(p, e.img, part);
+      e.parts.set(key, p.ink ? p : null);
+    }
+    return e.parts.get(key);
   }
 
   // The icon in another color, as a CSS image, or null if there's no room left.
@@ -516,10 +567,11 @@
     const key = css(color, 1);
     if (!e.painted.has(key)) {
       if (iconBytes >= ICON_BYTES) return null;
-      let n = Math.min(e.svg ? 3 : e.img ? 1 : Math.ceil(devicePixelRatio), PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
+      let n = e.part ? (e.svg ? Math.min(3, Math.ceil(devicePixelRatio)) : 1)
+        : Math.min(e.svg ? 3 : e.img ? 1 : Math.ceil(devicePixelRatio), PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
       try {
         url = draw(e, img, color, n);
-        if (url.length > URL_MAX) url = draw(e, img, color, n /= 2);
+        if (url.length > URL_MAX && (!e.part || n > 1)) url = draw(e, img, color, n = e.part ? 1 : n / 2);
       } catch { return null; } // not ours to read after all
       if (iconBytes + url.length > ICON_BYTES) return null;
       const fits = url.length <= URL_MAX;
@@ -536,16 +588,17 @@
     cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
     const x = cv.getContext('2d');
     x.drawImage(img, 0, 0, cv.width, cv.height);
+    const [left, top, w, h] = e.part ? e.part.map((v) => Math.round(v * k)) : [0, 0, cv.width, cv.height];
     if (e.mixed) {
-      const id = x.getImageData(0, 0, cv.width, cv.height), d = id.data;
+      const id = x.getImageData(left, top, w, h), d = id.data;
       for (let i = 0; i < d.length; i += 4) {
         if (d[i + 3] && !isChromatic({ r: d[i], g: d[i + 1], b: d[i + 2] })) { d[i] = color.r; d[i + 1] = color.g; d[i + 2] = color.b; }
       }
-      x.putImageData(id, 0, 0);
+      x.putImageData(id, left, top);
     } else {
-      x.globalCompositeOperation = 'source-in';
+      x.globalCompositeOperation = 'source-atop';
       x.fillStyle = css(color, 1);
-      x.fillRect(0, 0, cv.width, cv.height);
+      x.fillRect(left, top, w, h);
     }
     return `url("${cv.toDataURL()}")`;
   }
@@ -581,12 +634,23 @@
   const size = (cs) => [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0];
   const MASKED = (cs) => /url\(/.test(cs.maskImage) && smallBox(...size(cs));
 
+  // Some browsers repeat a value for each layer of a background.
+  const oneValue = (v) => { const all = v.split(', '); return all.every((x) => x === all[0]) ? all[0] : v; };
+
+  // An element's background image, without the see-through gradient some sites
+  // put over it (an old trick to keep SVGs from browsers that can't show them).
+  function picture(cs) {
+    const m = cs.backgroundImage.match(/^linear-gradient\((?:rgba\(0, 0, 0, 0\)(?:, )?)+\), ((?:url|image-set)\(.*)$/);
+    return m && ![cs.backgroundPosition, cs.backgroundSize, cs.backgroundRepeat].some((v) => oneValue(v).includes(',')) ? m[1] : cs.backgroundImage;
+  }
+
   // A replacement for an element's background-image if that is an icon.
   function planIcon(cs, el, bg) {
-    if (noDataImages || !cs.backgroundImage.includes('url(')) return null;
-    const m = [...cs.backgroundImage.matchAll(/url\("([^"]+)"\)(?:\s+([\d.]+)(?:dppx|x))?/g)];
-    const set = cs.backgroundImage.startsWith('image-set(');
-    if (!m.length || (m.length > 1 && !set) || cs.backgroundImage.includes('gradient')) return null;
+    const image = picture(cs);
+    if (noDataImages || !image.includes('url(')) return null;
+    const m = [...image.matchAll(/url\("([^"]+)"\)(?:\s+([\d.]+)(?:dppx|x))?/g)];
+    const set = image.startsWith('image-set(');
+    if (!m.length || (m.length > 1 && !set) || image.includes('gradient')) return null;
     // image-set: the one the browser shows on this screen.
     const byDensity = m.map((x) => [x[1], +(x[2] || 1)]).sort((a, b) => a[1] - b[1]);
     const [url, density] = byDensity.find((x) => x[1] >= devicePixelRatio) || byDensity.at(-1);
@@ -600,9 +664,11 @@
     if (!e) return null;
     // Repeated images are patterns, unless there's only room for one.
     if (!/no-repeat/.test(cs.backgroundRepeat) && (w > e.img.naturalWidth * 1.5 || h > e.img.naturalHeight * 1.5)) return null;
-    const color = iconColor(e.ink, bg);
-    const image = color && repaint(e, color, density);
-    return image && ['background-image', image];
+    const part = shownPart(cs, e.img, density);
+    const shown = part ? cutOut(e, part) : e;
+    const color = shown?.ink && iconColor(shown.ink, bg);
+    const copy = color && repaint(shown, color, density);
+    return copy && ['background-image', copy];
   }
 
   function planImage(el, out) {
@@ -613,7 +679,7 @@
     if (!el.complete || !el.naturalWidth || el.width > 400 || el.height > 200) return;
     if (el.naturalWidth > ICON_MAX || el.naturalHeight > ICON_MAX || el.naturalWidth * el.naturalHeight > ICON_AREA) return;
     const e = icon(el.currentSrc, el, true);
-    if (!e || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
+    if (!e?.ink || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
     } else if (!noDataImages) {
@@ -731,7 +797,8 @@
       writes.push(['background-color', css(o)]);
       eff = { orig: flat, mapped: over(o, parent.mapped) };
     }
-    if (cs.backgroundImage.includes('gradient')) {
+    const image = picture(cs);
+    if (image.includes('gradient')) {
       writes.push(['background-image', mapGradient(cs.backgroundImage)]);
       // Text sits on the gradient, so judge it against the gradient's
       // average color (white on a blue-purple button), not the page.
@@ -742,7 +809,7 @@
           mapped: average(stops.map((c) => over({ ...mapStop(c), a: c.a }, eff.mapped))),
         };
       }
-    } else if (cs.backgroundImage.includes('url(')) {
+    } else if (image.includes('url(')) {
       // A photo or picture behind text: it isn't recolored, so text the site
       // made readable against the picture (white on a dark hero) has to keep
       // its own color. Marked here, decided per element below.
@@ -779,7 +846,7 @@
         w.push(['background-color', css(o)]);
         peff = { orig: flat, mapped: over(o, eff.mapped) };
       }
-      if (pc.backgroundImage.includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
+      if (picture(pc).includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
       else { const icon = planIcon(pc, el, peff); if (icon) w.push(icon); }
       // Inherited pseudo text only needs its own color on its own background.
       const pColor = pc.color === cs.color ? siteColor : pc.color;
@@ -862,9 +929,10 @@
   const aroundEditor = new WeakSet();
 
   // Selectors that set a color with !important inside a cascade layer.
-  let beatsUs = null;
+  let beatsUs = new WeakMap(); // document or shadow root -> those, as one selector
+  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet);
   const layeredIn = new WeakMap(); // stylesheet -> [rule count, its selectors]
-  function readLayered() {
+  function readLayered(root) {
     let out;
     const visit = (rules, layered) => {
       for (const r of rules) {
@@ -875,8 +943,7 @@
         if (layered || !(r instanceof CSSStyleRule)) { if (r.cssRules?.length) visit(r.cssRules, layered || r instanceof CSSLayerBlockRule); }
       }
     };
-    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) {
-      if (s === sheet) continue;
+    for (const s of sheetsOf(root)) {
       try {
         const { length } = s.cssRules;
         if (layeredIn.get(s)?.[0] === length) continue;
@@ -885,7 +952,7 @@
         layeredIn.set(s, [length, usable(out)]);
       } catch {} // another domain's
     }
-    return [...document.styleSheets, ...document.adoptedStyleSheets].flatMap((s) => layeredIn.get(s)?.[1] || []);
+    return sheetsOf(root).flatMap((s) => layeredIn.get(s)?.[1] || []);
   }
   function usable(sels) {
     return [...sels].filter((sel) => { try { document.documentElement.matches(sel); return true; } catch { return false; } });
@@ -903,8 +970,11 @@
     if (/!\s*important/.test(style)) return 'inline';
     if (el.localName.includes('-')) return 'rule';
     if (style && aroundEditor.has(el)) return 'inline';
-    beatsUs ||= readLayered();
-    return beatsUs.some((sel) => el.matches(sel)) ? 'inline' : 'room';
+    const root = el.getRootNode();
+    if (!root.styleSheets) return 'room';
+    if (!beatsUs.has(root)) beatsUs.set(root, readLayered(root).join(','));
+    const sel = beatsUs.get(root);
+    return sel && el.matches(sel) ? 'inline' : 'room';
   }
 
   // Returns false if that takes a new rule and there's no room for one.
@@ -1123,25 +1193,47 @@
   // `.box:has(.on)`), read from the site's stylesheets. Stylesheets from
   // another domain can't be read, so those changes are missed.
   let relatedRules = null;
+  let hoverRules = null; // see hoverParts
+  let hoverChecked = false;
+  const forgetRules = () => { relatedRules = hoverRules = null; beatsUs = new WeakMap(); };
   function readRelated() {
-    const out = new Set();
+    const out = new Set(), hover = new Map();
     const visit = (rules) => {
       for (const r of rules) {
         if (r.selectorText && !r.selectorText.includes('&')) {
           for (const part of r.selectorText.split(/,(?![^(]*\))/)) {
             const sel = part.replace(/::[\w-]+(\([^)]*\))?/g, '').trim();
-            if (!/[+~](?!=)|:has\(/.test(sel.replace(/:nth-[\w-]+\([^)]*\)/g, ''))) continue;
-            if ([...r.style].some((p) => COLOR_PROP.test(p) || COLORISH.test(r.style.getPropertyValue(p)))) out.add(sel);
+            const related = /[+~](?!=)|:has\(/.test(sel.replace(/:nth-[\w-]+\([^)]*\)/g, ''));
+            // `.list:hover .title`: [what is hovered, what that recolors]
+            const inside = sel.match(/^(.*:hover[^\s>+~]*)[\s>+~]+[^\s>+~]/);
+            if (!related && !inside) continue;
+            if (![...r.style].some((p) => COLOR_PROP.test(p) || COLORISH.test(r.style.getPropertyValue(p)))) continue;
+            if (related) out.add(sel);
+            if (inside) hover.set(sel, [inside[1], sel].map((x) => x.replaceAll(':not(:hover)', ':is(*)').replaceAll(':hover', ':is(*)')));
           }
         }
         if (r.cssRules?.length) visit(r.cssRules);
       }
     };
-    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) {
-      if (s === sheet) continue;
-      try { visit(s.cssRules); } catch {} // another domain's
+    for (const s of sheetsOf(document)) try { visit(s.cssRules); } catch {} // another domain's
+    relatedRules = [...out];
+    hoverRules = [...hover.values()];
+    hoverChecked = false;
+  }
+
+  // What the site recolors inside a container when that is hovered, or no
+  // longer is. For containers too big to redo as a whole.
+  function hoverParts(el) {
+    if (!hoverRules) readRelated();
+    if (!hoverChecked) hoverRules = hoverRules.filter((pair) => usable(pair).length === 2);
+    hoverChecked = true;
+    const parts = new Set();
+    for (const [box, sel] of hoverRules) {
+      if (el.matches(box)) for (const n of el.querySelectorAll(sel)) parts.add(n);
     }
-    return [...out];
+    let count = 0;
+    for (const n of parts) if ((count += 1 + n.getElementsByTagName('*').length) > HOVER_PARTS_MAX) return [];
+    return parts;
   }
   // Sites change classes and attributes in bursts: look the rules up once
   // per burst (on YouTube, doing it every time added ~20% to page load).
@@ -1157,7 +1249,7 @@
     }, 100);
   }
   function redoRelated(changes) {
-    relatedRules ||= readRelated();
+    if (!relatedRules) readRelated();
     if (!relatedRules.length) return;
     const tokens = [...new Set(changes.flatMap(([, t]) => t))];
     const hit = relatedRules.filter((sel) => tokens.some((t) => sel.includes(t)));
@@ -1180,6 +1272,7 @@
   }
 
   const HOVER_SUBTREE_MAX = 400;
+  const HOVER_PARTS_MAX = 1500;
   let hovered = []; // the pointer's element and its ancestors
   let hoveredSet = new Set();
   let focused = null;
@@ -1195,13 +1288,14 @@
 
   function stateRoot(el) {
     // Small subtrees get redone whole (rules like .row:hover .title);
-    // big containers only redo themselves.
+    // big containers redo themselves and what the site's rules recolor in them.
     let count = 0;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
     for (let n = el; n && count <= HOVER_SUBTREE_MAX; n = walker.nextNode()) {
       count += 1 + (shadowOf(n)?.querySelectorAll('*').length || 0); // shadow content is redone too
     }
     (count <= HOVER_SUBTREE_MAX ? stateTrees : stateSingles).add(el);
+    if (count > HOVER_SUBTREE_MAX) for (const n of hoverParts(el)) stateTrees.add(n);
     stateFrame ||= requestAnimationFrame(flushState);
   }
 
@@ -1252,6 +1346,9 @@
       ? t.getRootNode().querySelectorAll(`input[type=radio][name="${CSS.escape(t.name)}"]`) : [];
     for (const n of new Set([t, ...same])) stateRoot(up(n) || n);
   };
+
+  // A form's reset unchecks boxes and empties fields, just after this event.
+  const onReset = (e) => setTimeout(() => { if (e.target.isConnected) schedule(e.target); });
 
   // Typing can turn a field valid, invalid or non-empty, which sites color.
   const fieldState = new WeakMap();
@@ -1375,6 +1472,7 @@
     document.addEventListener('focusout', onFocus, true);
     document.addEventListener('change', onChange, true);
     document.addEventListener('input', onType, true);
+    document.addEventListener('reset', onReset, true);
     window.addEventListener('resize', onResize);
     document.addEventListener('beforetoggle', onToggle, true);
   }
@@ -1556,13 +1654,13 @@
   function watch() {
     let cssTimer = 0;
     const cssChanged = () => {
-      relatedRules = beatsUs = null;
+      forgetRules();
       clearTimeout(cssTimer);
       cssTimer = setTimeout(() => schedule(null, 'full'), 500);
     };
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
-      relatedRules = beatsUs = null;
+      forgetRules();
       if (document.readyState === 'loading') fullPass(); else cssChanged();
     }, { once: true });
     observer = new MutationObserver((records) => {
@@ -1629,7 +1727,7 @@
       for (const ref of shadowRefs) {
         const root = ref.deref();
         if (!root) shadowRefs.delete(ref);
-        else if (sheet && root.ownerDocument === document && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { adopt(root); schedule(root.host); }
+        else if (sheet && root.ownerDocument === document && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { beatsUs.delete(root); adopt(root); schedule(root.host); }
       }
     }, 1000);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => schedule(null, 'full'));

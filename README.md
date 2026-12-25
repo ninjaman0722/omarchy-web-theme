@@ -21,11 +21,11 @@ Open tabs pick up a theme switch the next time you focus them.
 
 ### Microsoft Edge: one switch
 
-The plugin sets Edge up too, but Edge turns such extensions off again the second time it starts, unless you allow them: go to `edge://extensions`, turn on **Developer mode** (bottom left), then close all Edge windows and open it again. If Edge is your default browser, a notification reminds you.
+The plugin sets Edge up too, but Edge turns such extensions off again the second time it starts, unless you allow them: go to `edge://extensions`, turn on **Developer mode** (bottom left), then close all Edge windows and open it again. A notification reminds you if Edge is your default browser, or if it's set to turn the extension off.
 
 ### Google Chrome: a few extra steps
 
-Chrome ignores that line, so there you load the extension by hand, once. If Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
+Chrome ignores that line, so there you load the extension by hand, once. If Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome. Leave Developer mode on afterwards: without it, Chrome turns the extension off.
 
 1. Go to `chrome://extensions`. Other programs aren't allowed to open that page for you.
 2. Turn on **Developer mode** (top right).
@@ -72,24 +72,21 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Small icons and logos from the site itself are read so they can be repainted. Images on the page are read as they're shown, including ones another server explicitly shares with the site, and CSS backgrounds are taken from the browser's cache, so nothing is requested for this. A background the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf`, `helium-browser-flags.conf` and `microsoft-edge-stable-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome, and the one about Edge opens Edge; neither changes any of the browser's own files.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf`, `helium-browser-flags.conf` and `microsoft-edge-stable-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome, and the one about Edge opens Edge; neither changes any of the browser's own files. To see whether the extension still needs Developer mode or loading by hand there, it looks in Edge's and Chrome's `Preferences` files (in `~/.config/microsoft-edge` and `~/.config/google-chrome`) for two things: this extension's entry and the Developer mode switch. It only reads them, and nothing leaves your computer. If something is still missing, the notification comes back when the shell starts, at most once a day and three times in all per browser.
+
+## What it leaves alone
+
+- **Photos, video, canvas and the browser's own tooltips** keep their colors. The one exception: decorative "ambient" glows around videos (like YouTube's ambient mode) are hidden, because they'd show as a dark block.
+- **What you write.** In rich-text editors (mail, comment boxes, wikis) nothing is written into your text. Text you gave a color is repainted on screen only.
+- **Printing and copying** use the site's own colors. Text you drag goes without colors, unless you move it inside an editor.
 
 ## Known limits
 
-- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Ones that share a single image file with other icons (the name on wikipedia.org's front page) aren't. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. Icons that are CSS backgrounds are also missed if the browser can't hand them over from its cache (some servers' `Vary` or `no-store` headers prevent it). SVG image files with HTML inside them (`<foreignObject>`) keep their colors. There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
-- Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
-- Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
-- Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none, except that text moved inside an editor keeps the colors you gave it.
-- Colors aren't written into a page's own styles, but a page that saves its own HTML can save the `data-owt` markers they're attached to. They do nothing by themselves. Four kinds of elements still get inline colors: the box of a rich-text editor, elements around it that have a style of their own, elements whose own style uses `!important`, and anything past 500 different color combinations on one page.
-- A page that asks the browser for an element's computed color gets the theme's color.
-- A page that redraws itself whenever any attribute changes can keep redrawing, which costs processor time. Turn the theme off for that site.
-- A page that waits for a color fade to finish before doing something may wait forever. Other fades aren't affected.
-- Colors a site changes by script without touching the page's elements (CSS rules inserted directly, a checkbox unchecked by code) show once you move the mouse over them.
-- When one element's state recolors a different one (`.on ~ .panel`), it's missed if the site loads that CSS from another domain.
-- A web component that replaces its own stylesheets while open loses the theme for up to a second. Inside components, colors a site forces with `!important` in a cascade layer stay as they are.
-- The first page after starting the browser can flash briefly.
-- Theming happens while the page loads, which costs processor time on very large pages (YouTube, Amazon).
-- If a site looks wrong, turn the theme off for that site with the toolbar button, and please [report it](#report-a-problem).
+- Some icons and logos keep their colors: ones with several colors, ones the browser won't let the extension read, and ones from other servers unless you turn that on (see [Use](#use)). Very icon-heavy pages can reach a limit, after which the rest keep theirs.
+- If a script changes colors without touching the page's elements, the new color can show untouched, or not at all, until you move the mouse over it.
+- When hovering or changing one element recolors another, that can be missed if the site loads its CSS from another domain.
+- Very large pages (YouTube, Amazon) take more processor time to load.
+- Rarely, a site that reads its own colors, waits for a color fade to finish, or redraws itself on every change can misbehave or slow down. Turn the theme off for that site with the toolbar button.
 
 ## Report a problem
 
@@ -121,6 +118,8 @@ None to install. The service uses `sh`, coreutils, `awk`, `jq`, `wl-copy` and Om
 ## Development
 
 `extension/` isn't loadable as it is: its manifest is kept as `browser-manifest.json`, because the plugin marketplace allows only one `manifest.json` per repository (Omarchy's). `sync-extension.sh` installs it as `manifest.json`.
+
+Colors are applied through shared style rules and a `data-owt` attribute on each element, not as inline styles, so a page that reads or saves its own HTML doesn't pick up theme colors. At most it saves the `data-owt` attributes, which do nothing by themselves. Inline colors are used only for the box of a rich-text editor, elements around it that have a style of their own, elements the site forces a color on with `!important` (in their own style or in a cascade layer), and anything past 500 different color combinations on one page.
 
 The tests load a copy of the extension in headless Chromium with a fixed Nord palette, so they don't touch your live one:
 

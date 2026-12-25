@@ -3,7 +3,7 @@
 # takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
-#        browser-flags.sh chrome|edge <extension dir> <config dir>
+#        browser-flags.sh chrome|chrome-switch|edge <extension dir> <config dir>
 #
 # These browsers start with the flags in a file in ~/.config, and Omarchy loads
 # its own extensions through the --load-extension= line there. Our folder is
@@ -20,7 +20,9 @@
 #   has to be loaded by hand. If one of them is the default browser (or Chrome is
 #   installed and we don't know the default), one notification offers to help;
 #   clicking it runs "edge" or "chrome", which shows the steps and opens the
-#   browser. Neither lets other programs open its extensions page.
+#   browser. Neither lets other programs open its extensions page. If the
+#   browser's own settings show it still isn't working on a later day, the
+#   notification comes back, up to three in all.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
@@ -152,11 +154,42 @@ add() {
     ''|google-chrome.desktop) ! command -v google-chrome-stable >/dev/null ||
       offer chrome google-chrome 'Google Chrome' 'Chrome needs a few steps by hand. Click to start.' ;;
   esac
+  # Later starts: is it still not working there?
+  about edge
+  if noted edge && command -v "$cmd" >/dev/null && grep -Fq -e "$ext" -- "$f" 2>/dev/null &&
+    [ "$(state microsoft-edge)" = off ]; then
+    remind edge microsoft-edge 'Microsoft Edge' "It's off until Developer mode is on. Click to start."
+  fi
+  command -v google-chrome-stable >/dev/null || return 0
+  case $(state google-chrome) in
+    on) noted 'google-chrome loaded' || note 'google-chrome loaded' ;;
+    off) remind chrome-switch google-chrome 'Google Chrome' "It's off until Developer mode is on. Click to start." ;;
+    # Not if it was there before: then the user removed it.
+    missing) [ "$default" != google-chrome.desktop ] || noted 'google-chrome loaded' ||
+      remind chrome google-chrome 'Google Chrome' 'Chrome needs a few steps by hand. Click to start.' ;;
+  esac
+}
+
+# Whether a browser has the extension, from its profiles' settings (only read).
+# Prints on (in any profile), off (Developer mode is off), missing, or nothing
+# if that can't be told.
+state() { # the browser's folder in ~/.config
+  set -- "$conf/$1"/*/Preferences
+  [ -f "$1" ] || return 0
+  jq -rn --arg ext "$ext" '
+    [inputs.extensions | if any(.settings[]?; .path? == $ext) then .ui.developer_mode == true else null end]
+    | if any(.[]; . == true) then "on" elif any(.[]; . == false) then "off" else "missing" end' "$@" 2>/dev/null
 }
 
 offer() { # mode, name in the record, browser, text
   if noted "$2"; then return; fi
   note "$2"
+  remind "$@"
+}
+remind() { # the same. Once a day at most, and three times in all
+  if noted "$2 reminded $(date +%F)" || [ "$(grep -c "^$2 reminded " -- "$record")" -ge 3 ]; then return; fi
+  note "$2 reminded $(date +%F)"
+  omarchy-notification-dismiss "Web Theme in $3" # the last one, if it's still there
   notify "Web Theme in $3" "$4" --sticky --exec sh "$0" "$1" "$ext" "$conf"
 }
 
@@ -165,6 +198,11 @@ chrome() {
   printf %s "$ext" | wl-copy || die "could not copy $ext"
   notify "Folder copied. Now, in Chrome:" "1. chrome://extensions, Developer mode on
 2. Load unpacked, Ctrl+L, paste, Enter" --sticky
+  exec google-chrome-stable --new-window
+}
+chrome_switch() { # it's loaded, but Developer mode is off
+  notify "Web Theme, now in Chrome:" "1. chrome://extensions, Developer mode on
+2. Reload open tabs" --sticky
   exec google-chrome-stable --new-window
 }
 edge() {
@@ -205,6 +243,7 @@ main() {
   case $1 in
     add) add ;;
     chrome) chrome ;;
+    chrome-switch) chrome_switch ;;
     edge) edge ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
     *) die "unknown mode: $1" ;;

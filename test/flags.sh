@@ -9,7 +9,8 @@ ok() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; failed=1; fi; }
 mkdir "$T/bin"
 printf '#!/bin/sh\necho "$*" >> "$NOTES"\n' > "$T/bin/omarchy-notification-send"
 printf '#!/bin/sh\n' > "$T/bin/omarchy-notification-wait"
-printf '#!/bin/sh\necho "dismiss $*" >> "$NOTES"\n' > "$T/bin/omarchy-notification-dismiss"
+printf '#!/bin/sh\necho "dismiss $*" >> "$NOTES.gone"\n' > "$T/bin/omarchy-notification-dismiss"
+day() { printf '#!/bin/sh\necho 2026-01-0%s\n' "$1" > "$T/bin/date"; chmod +x "$T/bin/date"; }; day 1
 for b in chromium brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
 chmod +x "$T/bin/"*
 fresh() {
@@ -18,7 +19,7 @@ fresh() {
   F=$C/chromium-flags.conf
 }
 # Without the real Chrome, if this machine has it.
-mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat; do ln -s "$(command -v $c)" "$T/tools/$c"; done
+mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat jq; do ln -s "$(command -v $c)" "$T/tools/$c"; done
 add() { e=$(PATH="$T/bin:$T/tools" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
 remove() { e=$(PATH="$T/bin:$T/tools:$T/jq" WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
 conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
@@ -114,8 +115,38 @@ ok "Edge is the default: only its card, once" '[ "$(cat "$NOTES")" = "Web Theme 
 rm -f "$T/opened"; : > "$NOTES"
 PATH="$T/bin:$T/tools" sh "$script" edge "$E" "$C"
 ok "clicking it helps with Edge" 'grep -q "edge://extensions" "$NOTES" && [ -e "$T/opened" ]'
-: > "$NOTES"; remove; ok "cards stay while the plugin is installed" '[ ! -s "$NOTES" ]'
-rmdir "$G"; remove; ok "removing the plugin clears its cards" '[ $(grep -c "^dismiss " "$NOTES") = 4 ]'
+: > "$NOTES.gone"; remove; ok "cards stay while the plugin is installed" '[ ! -s "$NOTES.gone" ]'
+rmdir "$G"; remove; ok "removing the plugin clears its cards" '[ $(grep -c "^dismiss " "$NOTES.gone") = 4 ]'
+
+# Reminders: what the browsers' profiles say. on, off or none; then Developer mode.
+prefs() { # browser folder, profile, ours|none, developer mode
+  mkdir -p "$C/$1/$2"; p=/some/other/extension; [ "$3" != ours ] || p=$E
+  echo "{\"extensions\":{\"settings\":{\"aaaa\":{\"path\":\"$p\"},\"bbbb\":{}}$4}}" > "$C/$1/$2/Preferences"
+}
+on=',"ui":{"developer_mode":true}' off=',"ui":{"developer_mode":false}'
+cards() { [ "$(wc -l < "$NOTES")" = "$1" ]; }
+fresh; day 1; isdefault microsoft-edge.desktop; add; prefs microsoft-edge Default ours ''; add
+ok "Edge: no second card on the same day" 'cards 1'
+day 2; add; add; ok "Edge without Developer mode: a reminder the next day, once" 'cards 2 && tail -n 1 "$NOTES" | grep -Fq "off until Developer mode is on. Click to start. --sticky --exec sh $script edge $E $C"'
+for d in 3 4 5; do day $d; add; done; ok "three cards at most" 'cards 3'
+fresh; day 1; isdefault chromium.desktop; add; : > "$NOTES"; prefs microsoft-edge Default ours "$off"; add
+ok "Edge isn't the default but switched it off: a reminder" 'cards 1 && grep -Fq "Microsoft Edge" "$NOTES"'
+day 2; prefs microsoft-edge 'Profile 1' ours "$on"; add; ok "Edge: quiet once it works in a profile" 'cards 1'
+rm -r "$C/microsoft-edge/Profile 1"; : > "$C/microsoft-edge-stable-flags.conf"; add; ok "Edge: quiet if the user took it out of the flags file" 'cards 1'
+fresh; day 1; add; : > "$NOTES"; mkdir -p "$C/microsoft-edge/Default"; echo '{"ext' > "$C/microsoft-edge/Default/Preferences"; add
+ok "unreadable settings: quiet" '[ $rc = 0 ] && [ -z "$e" ] && cards 0'
+cp "$T/bin/microsoft-edge-stable" "$T/bin/google-chrome-stable"
+fresh; day 1; isdefault google-chrome.desktop; add; prefs google-chrome Default none "$off"; day 2; add
+ok "Chrome is the default, never loaded: a reminder with all the steps" 'cards 2 && tail -n 1 "$NOTES" | grep -Fq "sh $script chrome $E"'
+prefs google-chrome Default ours "$on"; day 3; add; ok "Chrome: quiet once it works" 'cards 2'
+prefs google-chrome Default none "$on"; day 4; add; ok "Chrome: quiet if the user removed it" 'cards 2'
+prefs google-chrome Default ours "$off"; cp "$C/google-chrome/Default/Preferences" "$H/before"; add
+ok "Chrome's Developer mode was turned off: a reminder about that" 'cards 3 && tail -n 1 "$NOTES" | grep -Fq "sh $script chrome-switch $E"'
+ok "the browser's settings are only read" 'cmp -s "$H/before" "$C/google-chrome/Default/Preferences"'
+fresh; day 1; isdefault chromium.desktop; add; : > "$NOTES"; prefs google-chrome Default none "$on"; day 2; add
+ok "Chrome isn't the default and never had it: quiet" 'cards 0'
+rm -f "$T/opened"; PATH="$T/bin:$T/tools" sh "$script" chrome-switch "$E" "$C"
+ok "clicking it helps with Chrome's switch" 'grep -q "chrome://extensions" "$NOTES" && [ -e "$T/opened" ]'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED
