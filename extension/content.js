@@ -380,13 +380,13 @@
   let crossIcons = false;
   let noDataImages = false;   // the page's security policy forbids them
 
-  function icon(url, el) {
+  function icon(url, el, shown = false) { // shown: as el's own picture, not its background
     if (url.length > URL_MAX) return null;
     const data = url.startsWith('data:');
     if (!data && !URL.canParse(url, location.href)) return null;
     const host = data ? '' : new URL(url, location.href).origin;
     const cross = !data && host !== location.origin;
-    const direct = el.tagName === 'IMG' && el.currentSrc === url && (!cross || el.crossOrigin !== null);
+    const direct = shown && (!cross || el.crossOrigin !== null);
     if (cross && !crossIcons && !direct) return null;
     const key = direct ? 'img ' + url : url;
     let e = icons.get(key);
@@ -510,12 +510,13 @@
   }
 
   // The icon in another color, as a CSS image, or null if there's no room left.
-  // SVGs are drawn larger, to stay sharp, and big files smaller.
+  // SVGs are drawn larger, to stay sharp, and big files smaller. An <img> gives
+  // its size in CSS pixels, so its file can have more.
   function repaint(e, color, density = 1, img = e.img) {
     const key = css(color, 1);
     if (!e.painted.has(key)) {
       if (iconBytes >= ICON_BYTES) return null;
-      let n = Math.min(e.svg ? 3 : 1, PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
+      let n = Math.min(e.svg ? 3 : e.img ? 1 : Math.ceil(devicePixelRatio), PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
       try {
         url = draw(e, img, color, n);
         if (url.length > URL_MAX) url = draw(e, img, color, n /= 2);
@@ -611,7 +612,7 @@
     if (cs.filter !== 'none') return; // the site adjusts it itself
     if (!el.complete || !el.naturalWidth || el.width > 400 || el.height > 200) return;
     if (el.naturalWidth > ICON_MAX || el.naturalHeight > ICON_MAX || el.naturalWidth * el.naturalHeight > ICON_AREA) return;
-    const e = icon(el.currentSrc, el);
+    const e = icon(el.currentSrc, el, true);
     if (!e || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
@@ -620,7 +621,8 @@
       // as there's room for. A copy has a size, so give it that one.
       const sizeless = e.svg && el.width && (el.naturalWidth === 300 || el.naturalHeight === 150);
       if (sizeless) redoOnResize(el);
-      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), sizeless ? el.naturalWidth / el.width : 1, e.img || el);
+      const img = e.img || el;
+      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), img.naturalWidth / (sizeless ? el.width : el.naturalWidth), img);
       if (image) out.push([el, [['content', image]], []]);
     }
   }
@@ -1233,7 +1235,6 @@
     focused = e.type === 'focusin' ? e.composedPath()[0] : null;
     if (prev?.isConnected) stateRoot(prev);
     if (focused) stateRoot(focused);
-    if (/^(input|textarea)$/.test(focused?.localName)) fieldState.set(focused, stateOf(focused));
     // The boxes around them, for :focus-within.
     const was = new Set(chain(prev)), now = new Set(chain(focused));
     for (const n of [...was, ...now]) if (n.isConnected && was.has(n) !== now.has(n)) stateSingles.add(n);
@@ -1478,7 +1479,16 @@
     processRoots(list, { singles: [...singles] });
   }
 
-  const onImageLoad = (e) => { if (e.target.tagName === 'IMG') schedule(e.target, 'single'); };
+  const onImageLoad = (e) => {
+    if (e.target.tagName !== 'IMG') return;
+    // The same address can bring another picture (a new captcha): look again.
+    const key = 'img ' + e.target.currentSrc, old = icons.get(key);
+    if (old && !old.waiting) {
+      for (const v of old.painted.values()) iconBytes -= v?.url.length || 0;
+      icons.delete(key);
+    }
+    schedule(e.target, 'single');
+  };
   const watchedRoots = new WeakSet();
   const shadowRefs = new Set(); // the shadow roots among them
   function watchRoot(root) {
@@ -1493,7 +1503,6 @@
       root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
-      root.addEventListener('input', onType, true); // from outside, a closed one hides the field
       root.addEventListener('beforetoggle', onToggle, true);
       root.addEventListener('load', onImageLoad, true); // nor does load
       root.addEventListener('beforeinput', onInput, true); // heard outside, it has no ranges
@@ -1619,7 +1628,7 @@
       for (const ref of shadowRefs) {
         const root = ref.deref();
         if (!root) shadowRefs.delete(ref);
-        else if (sheet && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { adopt(root); schedule(root.host); }
+        else if (sheet && root.ownerDocument === document && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { adopt(root); schedule(root.host); }
       }
     }, 1000);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => schedule(null, 'full'));
@@ -1640,10 +1649,7 @@
 
   // Opened while the site was turned off: look again when the tab is, in case
   // it was turned back on in another one.
-  let waitingForOn = false;
   function waitForOn() {
-    if (waitingForOn) return;
-    waitingForOn = true;
     const stop = () => {
       document.removeEventListener('visibilitychange', look);
       window.removeEventListener('focus', look);

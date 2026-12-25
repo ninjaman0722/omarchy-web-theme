@@ -138,6 +138,11 @@ const pages = {
   fadeback: `<style>dialog::backdrop{background:rgba(255,255,255,0);transition:background-color .25s}dialog[open]::backdrop{background:rgba(255,255,255,.85)}@starting-style{dialog[open]::backdrop{background:rgba(255,255,255,0)}}</style><body style="${L}"><dialog id=d>hi</dialog>`,
   typing: `<style>input{border:3px solid #cc0000}input:valid{border-color:#008800}button{background:#cc0000;color:#fff}form:valid button{background:#008800}</style><body style="${L}"><form><p><input id=i required></p><button id=b type=button>Send</button></form>`,
   reskin: `<body style="${L}"><div id=h></div><script>R=h.attachShadow({mode:'open'});R.innerHTML='<p id=p>text</p>';skin=(bg)=>{const s=new CSSStyleSheet();s.replaceSync('p{background:'+bg+';color:#111;padding:9px}');R.adoptedStyleSheets=[s]};skin('#1a73e8')</script>`,
+  captcha: `<body style="${L}"><div id=w><img id=a src="/captcha.svg"></div>`,
+  sharp: `<body style="${L}"><script>const c=document.createElement('canvas');c.width=300;c.height=80;const x=c.getContext('2d');x.fillStyle='#dc1e1e';x.fillRect(4,10,60,60);x.fillStyle='#111';x.font='bold 48px sans-serif';x.fillText('Acme Co',76,58);const i=new Image();i.id='a';i.srcset=c.toDataURL()+' 2x';document.body.append(i)</script>`,
+  moved: `<body style="${L}"><div id=h></div><div id=k></div><iframe id=f srcdoc="<p>in</p>"></iframe><script>skin=(e,bg)=>{const s=new CSSStyleSheet();s.replaceSync('p{background:'+bg+';color:#111}');e.shadowRoot.adoptedStyleSheets=[s]};for(const e of [h,k]){e.attachShadow({mode:'open'}).innerHTML='<p>text</p>';skin(e,'#1a73e8')}</script>`,
+  selfback: `<style>#a{background-image:url("/icon.svg");width:20px;height:20px}#b{background:#eee}</style><body style="${L}"><div id=b><img id=a src="/icon.svg"><p>text</p></div>`,
+  farsharp: `<body style="${L}"><img id=a srcset="http://localhost:\${PORT}/logo2x.svg 2x">`,
   joinshadow: `<x-ed id=h></x-ed><script>R=h.attachShadow({mode:'closed'});R.innerHTML='<style>.card{background:#f4f4f4;color:#333}</style><div class=card><div id=e contenteditable><p>one</p><p>two words</p></div></div>'</script>`,
   joins: `<style>body{background:#fff;color:#222}h2{color:#a00}.box{background:#fffef0}</style><div id=e1 contenteditable style="padding:10px"><p>one</p><p>two words</p></div><div id=e2 contenteditable style="padding:10px"><h2>one</h2><p>two words</p></div><div id=e3 class=box contenteditable style="--b:#ccc;border:1px solid var(--b)"><p>one</p><p>two words</p></div>`,
   bigpop: `<style>#m{background:transparent;color:inherit}#m:popover-open{background:#fffbe6;color:#111}#m:popover-open .i{background:#eef;color:#111}#d::backdrop{background:rgba(255,255,255,.9)}</style><body style="${L}"><div id=m popover><div id=f class=i>First</div>${'<span class=i>.</span>'.repeat(450)}</div><dialog id=d>Dialog</dialog>`,
@@ -155,6 +160,7 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   nudge: `<style>#r{background:#f6f8fa;padding:9px}#r:hover{background:#f3f4f6}</style><body style="${L}"><div id=r>row</div>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
+let captchas = 0;
 const svgLog = []; let busy = 0, busiest = 0; // requests for icons
 const server = http.createServer((q, s) => {
   const p = q.url.slice(1), svg = p.endsWith('.svg');
@@ -167,6 +173,14 @@ const server = http.createServer((q, s) => {
     svgLog.push(r);
     if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
     if (p === 'huge.svg') { s.setHeader('access-control-allow-origin', '*'); s.end(ICON.replace('<path', `<!--${'x'.repeat(300000)}--><path`)); return; }
+    if (p === 'captcha.svg') {
+      s.setHeader('cache-control', 'no-store'); s.setHeader('content-type', 'image/svg+xml');
+      return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="150" height="50"><path d="M5 40L145 10" stroke="#e02020" stroke-width="5"/><text x="20" y="36" font-size="32" font-weight="bold" fill="#111">${['AAAA', 'WXYZ', 'KKKK'][captchas++ % 3]}</text></svg>`);
+    }
+    if (p === 'logo2x.svg') {
+      s.setHeader('access-control-allow-origin', '*');
+      return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"><path fill="#dc2828" d="M10 20h50v40h-50z"/><path fill="#141414" d="M76 20h104v40h-104z"/></svg>`);
+    }
     if (p === 'vary.svg') { s.setHeader('cache-control', 'no-store'); s.setHeader('vary', 'Accept'); }
     if (p === 'once.svg' || p === 'hop.svg' || p === 'far.svg') s.setHeader('cache-control', 'no-store');
     if (p === 'far.svg') s.setHeader('access-control-allow-origin', '*');
@@ -559,6 +573,19 @@ await worker(`chrome.storage.local.set({disabled:['127.0.0.1:${server.address().
 await t('a tab opened while the site was off is themed once it is on again', 'text', async () => { const a = await cs('body', 'backgroundColor'); await worker(`chrome.storage.local.set({disabled:[]})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(500); const b = await cs('body', 'backgroundColor'); return [a === 'rgb(255, 255, 255)' && b === 'rgb(46, 52, 64)', `${a} -> ${b}`]; });
 await worker(`chrome.storage.local.set({disabled:[]})`);
 await t('a component that swaps its stylesheets keeps the theme', 'reskin', async () => { const g = () => ev(`getComputedStyle(R.getElementById('p')).backgroundColor`); const a = await g(); await ev(`skin('#cc0000')`); await sleep(1400); const b = await g(); return [a !== b && ![a, b].some((v) => /26, 115, 232|204, 0, 0/.test(v)), `${a} -> ${b}`]; });
+await send('Network.enable'); await send('Network.setCacheDisabled', { cacheDisabled: true });
+await t('a new picture at the same address is shown, not the old one', 'captcha', async () => { const g = () => cs('#a', 'content'); await sleep(500); const s = [await g()]; await ev(`w.innerHTML=''`); await send('HeapProfiler.collectGarbage'); await ev(`w.innerHTML='<img id=a src="/captcha.svg">'`); await sleep(1000); s.push(await g()); await ev(`w.innerHTML=''`); await send('HeapProfiler.collectGarbage'); await ev(`w.innerHTML='<img id=a src="/captcha.svg">'`); await sleep(1000); s.push(await g()); return [new Set(s).size === 3 && s.every((v) => v.includes('data:image/png')), `${new Set(s).size} different of 3, ${captchas} sent`]; });
+await send('Network.setCacheDisabled', { cacheDisabled: false }); await send('Network.disable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+await t('a repainted 2x logo stays sharp', 'sharp', async () => { await sleep(500); const v = await ev(`(async()=>{const m=getComputedStyle(a).content.match(/url\\("(.*?)"\\)/);if(!m)return 'original';const i=new Image();i.src=m[1];await i.decode();return i.naturalWidth+' shown '+a.width})()`); return [v === '300 shown 150', v]; });
+await send('Emulation.clearDeviceMetricsOverride');
+await t('an image with itself as its background is no problem', 'selfback', async () => { await sleep(500); await ev(`b.className='x'`); await sleep(500); const v = [await cs('#b', 'backgroundColor'), await ev(`document.querySelectorAll('[data-owt-nt]').length`)]; return [v[0] !== 'rgb(238, 238, 238)' && v[1] === 0, v]; });
+await t('components keep the theme after one moves to an iframe', 'moved', async () => { await ev(`f.contentDocument.body.append(h)`); await sleep(1300); await ev(`skin(k,'#cc0000')`); await sleep(1400); const v = await ev(`getComputedStyle(k.shadowRoot.querySelector('p')).backgroundColor`); return [v !== 'rgb(204, 0, 0)', v]; });
+await worker(`chrome.storage.local.set({crossIcons:true})`);
+await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+await t("another server's 2x logo keeps its size", 'farsharp', async () => { await sleep(1200); const v = await ev(`a.getBoundingClientRect().width+' '+getComputedStyle(a).content.includes('data:image/png')`); return [v === '100 true', v]; });
+await send('Emulation.clearDeviceMetricsOverride');
+await worker(`chrome.storage.local.set({crossIcons:false})`);
 const hop = async () => { await sleep(500); const far = svgLog.filter((r) => r.p === 'far.svg').length, again = svgLog.filter((r) => r.p === 'hop.svg'), v = await cs('#a', 'backgroundImage'); return [far === 1 && again.length === 1 && v.includes('hop.svg'), `${far} request(s) to the other server (1 is the page's), ${JSON.stringify(again)}, ${v.slice(0, 50)}`]; };
 await uncache(); svgLog.length = 0;
 await t("an icon that redirects to another server isn't followed there", 'hop', hop);
