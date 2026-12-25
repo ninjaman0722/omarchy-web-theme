@@ -6,7 +6,7 @@ Repaints every website with your current Omarchy theme, and follows you when you
 
 It has two parts:
 
-- **A browser extension** (`extension/`) for Chromium, Brave, Vivaldi and Helium. Google Chrome and Edge also work, with a few extra steps. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
+- **A browser extension** (`extension/`) for Chromium, Brave, Vivaldi, Helium and Microsoft Edge. Google Chrome also works, with a few extra steps. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
 - **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy.
 
 ## Install
@@ -19,20 +19,22 @@ Then restart your browser when the notification asks for it (it names your defau
 
 Open tabs pick up a theme switch the next time you focus them. After `omarchy plugin update`, restart the browser the same way to get the new version.
 
-### Also works, with a few extra steps
+### Microsoft Edge: one switch
 
-**Google Chrome and Microsoft Edge** ignore that line, so there you load the extension by hand, once.
+The plugin sets Edge up too, but Edge turns such extensions off again the second time it starts, unless you allow them: go to `edge://extensions`, turn on **Developer mode** (bottom left), then close all Edge windows and open it again. If Edge is your default browser, a notification reminds you.
 
-If one of them is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens the browser.
+### Google Chrome: a few extra steps
 
-1. Go to `chrome://extensions` (in Edge, `edge://extensions`). Other programs aren't allowed to open that page for you.
-2. Turn on **Developer mode** (top right; in Edge, bottom left).
+Chrome ignores that line, so there you load the extension by hand, once. If Chrome is your default browser, a notification offers to help: clicking it copies the folder's path, shows these steps and opens Chrome.
+
+1. Go to `chrome://extensions`. Other programs aren't allowed to open that page for you.
+2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked**, press `Ctrl+L`, paste the path and press Enter. Without the notification, type `~/.local/share/omarchy-web-theme/extension`.
 4. Click **Choose**. The folder may be shown as empty, because only folders are listed; that's fine.
 
 The same steps should work in other Chromium-based browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
 
-After an update, click the reload icon (**Reload** in Edge) on the extension's card there, and reload open tabs.
+After an update, click the reload icon on the extension's card there, and reload open tabs.
 
 ## Use
 
@@ -62,13 +64,11 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Small icons and logos from the site itself are read so they can be repainted. They're only taken from the browser's cache, so nothing is requested for this. An icon the browser didn't keep, or that came through a redirect, keeps its colors.
 - With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
-- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf` and `helium-browser-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome or Edge puts the folder's path on your clipboard and opens that browser; it doesn't change any of the browser's own files.
+- `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf`, `helium-browser-flags.conf` and `microsoft-edge-stable-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome, and the one about Edge opens Edge; neither changes any of the browser's own files.
 
 ## Known limits
 
-- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Ones that share a single image file with other icons (the name on wikipedia.org's front page) aren't. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. The site's own icons are missed if the browser can't hand them over from its cache (some servers' `Vary` or `no-store` headers prevent it), or if they're backgrounds that stay hidden for the first 20 seconds or so, such as a phone menu's. There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
-- A repainted SVG logo that doesn't state its own size can stay small when you make the window wider, until you reload.
-- The dimmed area behind a dialog stays light if the site fades it in from fully transparent.
+- Photos, video, canvas and the browser's own tooltips keep their colors. Small icons and logos that are images are repainted when they're one color, or have lettering in one dark or light tone. Ones that share a single image file with other icons (the name on wikipedia.org's front page) aren't. Icons from another server stay as they are unless you turn that on (see [Use](#use)), and if that server doesn't allow it. Icons that are CSS backgrounds are also missed if the browser can't hand them over from its cache (some servers' `Vary` or `no-store` headers prevent it). There's a limit per page on how many are repainted and how much memory they take; past it, icons keep their own colors. Decorative "ambient" glows (stretched blurred canvases, like YouTube's ambient mode) are hidden.
 - Hovering a container with more than 400 elements inside only redoes the container itself, so a color its contents take on at that moment shows as the site made it.
 - Inside rich-text editors (mail compose, comment boxes, wikis) nothing is written into what you type. Text with its own color is repainted on screen only.
 - Printing uses the site's own colors. Copied text takes the site's colors along, dragged text takes none, except that text moved inside an editor keeps the colors you gave it.

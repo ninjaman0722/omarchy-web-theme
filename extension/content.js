@@ -356,9 +356,10 @@
   // ---------- icons that are images ----------
   // Small see-through images in one tone (icons), or with one dark or light
   // tone besides their colors (logos with lettering), are repainted.
-  // Images from the page's own server are only read from the browser's cache:
-  // some may be asked for once (captchas), and a redirect could lead to another
-  // server.
+  // An <img> we may read is read as it is, without any request. Backgrounds
+  // from the page's own server are only read from the browser's cache: some
+  // images may be asked for once (captchas), and a redirect could lead to
+  // another server.
   // Reading one from another server takes a new request that names this site,
   // so that only happens if the user turned it on (crossIcons, toolbar
   // button's menu). No request carries the page's address.
@@ -371,7 +372,7 @@
   const FILE_MAX = 256 * 1024;     // bytes, of an image file
   const URL_MAX = 64 * 1024;       // characters, of a data: URL: the page's, or ours (each color rule has its own copy)
   // Past any of these limits an image keeps its own colors.
-  const icons = new Map();    // url -> { img, ink, mixed, painted, waiting }
+  const icons = new Map();    // url (or 'img ' + url) -> { img, ink, mixed, painted, waiting }
   const refused = new Set();  // servers that don't let us read their images
   const queue = [];           // loads waiting for their turn
   let loading = 0;
@@ -385,13 +386,29 @@
     if (!data && !URL.canParse(url, location.href)) return null;
     const host = data ? '' : new URL(url, location.href).origin;
     const cross = !data && host !== location.origin;
-    if (cross && !crossIcons) return null;
-    let e = icons.get(url);
+    const direct = el.tagName === 'IMG' && el.currentSrc === url && (!cross || el.crossOrigin !== null);
+    if (cross && !crossIcons && !direct) return null;
+    const key = direct ? 'img ' + url : url;
+    let e = icons.get(key);
     if (!e) {
-      if (refused.has(host) || icons.size >= ICONS || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
-      icons.set(url, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
+      if ((!direct && refused.has(host)) || icons.size >= ICONS || !(data ? url.startsWith('data:image/') : /\.(png|svg|gif|webp)([?#]|$)/i.test(url))) return null;
+      icons.set(key, e = { waiting: new Set(), painted: new Map(), svg: /^data:image\/svg|\.svg([?#]|$)/i.test(url) });
       let tries = 0;
-      const load = () => {
+      const finish = () => {
+        const { waiting } = e;
+        e.waiting = null;
+        loading--;
+        if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, n.tagName === 'IMG' ? 'single' : 'tree'));
+        loadNext();
+      };
+      const load = direct ? () => {
+        setTimeout(() => {
+          const img = [...e.waiting].find((n) => n.currentSrc === url && n.complete && n.naturalWidth);
+          if (img) measure(e, img, false); else icons.delete(key); // it shows something else by now
+          finish();
+        });
+        return true;
+      } : () => {
         // Turned off, or refused, while waiting: try again if that changes.
         if (cross && (!crossIcons || refused.has(host))) { icons.delete(url); return false; }
         const img = new Image();
@@ -407,13 +424,9 @@
             setTimeout(() => { queue.push(load); loadNext(); }, 250 * 4 ** tries);
             return loadNext();
           }
-          const { waiting } = e;
-          e.waiting = null;
-          loading--;
-          if (ok) measure(e, img);
+          if (ok) measure(e, img, true);
           else if (cross && err instanceof TypeError) refused.add(host); // not a missing or big file
-          if (e.ink) waiting.forEach((n) => n.isConnected && schedule(n, n.tagName === 'IMG' ? 'single' : 'tree'));
-          loadNext();
+          finish();
         };
         const timer = setTimeout(() => { done(false); stop.abort(); img.src = ''; }, 10000);
         img.onload = () => done(true);
@@ -453,14 +466,14 @@
   // Copies in the previous theme's colors are never used again.
   function dropPainted() {
     for (const e of icons.values()) {
-      for (const v of e.painted.values()) iconBytes -= v.length;
+      for (const v of e.painted.values()) iconBytes -= v?.url.length || 0;
       e.painted.clear();
     }
   }
 
-  function measure(e, img) {
+  function measure(e, img, keep) {
     const { naturalWidth: w, naturalHeight: h } = img;
-    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || iconBytes + w * h * 4 > ICON_BYTES) return;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || (keep && iconBytes + w * h * 4 > ICON_BYTES)) return;
     try {
       // Looked at in a small copy, but not so small that thin letters fade.
       const s = Math.min(160, Math.max(32, w, h)) / Math.max(w, h);
@@ -490,6 +503,7 @@
       if (e.mixed && !(share > 0.2 && oneTone(grey))) return;
       e.ink = average(e.mixed ? grey : all);
       if (!e.mixed && share < 0.8 && !isChromatic(e.ink)) return e.ink = null; // navy and red aren't grey
+      if (!keep) return; // the page's own element is drawn from
       e.img = img;
       iconBytes += w * h * 4;
     } catch {} // not ours to read
@@ -497,28 +511,30 @@
 
   // The icon in another color, as a CSS image, or null if there's no room left.
   // SVGs are drawn larger, to stay sharp, and big files smaller.
-  function repaint(e, color, density = 1) {
-    const key = css(color, 1) + density;
+  function repaint(e, color, density = 1, img = e.img) {
+    const key = css(color, 1);
     if (!e.painted.has(key)) {
       if (iconBytes >= ICON_BYTES) return null;
-      const { naturalWidth: w, naturalHeight: h } = e.img;
-      const k = Math.min(e.svg ? 3 : 1, PAINT_MAX / Math.max(w, h));
-      let url = draw(e, color, k), n = k * density;
-      if (url.length > URL_MAX) { url = draw(e, color, k / 2); n /= 2; }
+      let n = Math.min(e.svg ? 3 : 1, PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
+      try {
+        url = draw(e, img, color, n);
+        if (url.length > URL_MAX) url = draw(e, img, color, n /= 2);
+      } catch { return null; } // not ours to read after all
       if (iconBytes + url.length > ICON_BYTES) return null;
-      if (url.length > URL_MAX) { e.painted.set(key, ''); return null; }
-      const image = n === 1 ? url : `image-set(${url} ${n}x)`;
-      e.painted.set(key, image);
-      iconBytes += image.length;
+      const fits = url.length <= URL_MAX;
+      e.painted.set(key, fits ? { url, n } : null);
+      if (fits) iconBytes += url.length;
     }
-    return e.painted.get(key) || null;
+    const p = e.painted.get(key);
+    if (!p) return null;
+    return p.n * density === 1 ? p.url : `image-set(${p.url} ${p.n * density}x)`;
   }
 
-  function draw(e, color, k) {
+  function draw(e, img, color, k) {
     const cv = document.createElement('canvas');
-    cv.width = Math.max(1, Math.round(e.img.naturalWidth * k)); cv.height = Math.max(1, Math.round(e.img.naturalHeight * k));
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
     const x = cv.getContext('2d');
-    x.drawImage(e.img, 0, 0, cv.width, cv.height);
+    x.drawImage(img, 0, 0, cv.width, cv.height);
     if (e.mixed) {
       const id = x.getImageData(0, 0, cv.width, cv.height), d = id.data;
       for (let i = 0; i < d.length; i += 4) {
@@ -540,6 +556,26 @@
     return mapFg(ink, bg.orig, bg.mapped);
   }
 
+  // Elements to look at again when the window's size changes.
+  const resizeSeen = new WeakSet(), resizeRefs = [];
+  function redoOnResize(el) {
+    if (resizeSeen.has(el)) return;
+    resizeSeen.add(el);
+    resizeRefs.push(new WeakRef(el));
+  }
+  let resizeTimer = 0;
+  function onResize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      for (const ref of resizeRefs.splice(0)) {
+        const el = ref.deref();
+        if (!el) continue;
+        resizeSeen.delete(el); // it signs up again if it still needs to
+        if (el.isConnected) schedule(el, el.tagName === 'IMG' ? 'single' : 'tree');
+      }
+    }, 200);
+  }
+
   const smallBox = (w, h) => w > 0 && w <= 240 && h <= 80;
   const size = (cs) => [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0];
   const MASKED = (cs) => /url\(/.test(cs.maskImage) && smallBox(...size(cs));
@@ -554,7 +590,11 @@
     const byDensity = m.map((x) => [x[1], +(x[2] || 1)]).sort((a, b) => a[1] - b[1]);
     const [url, density] = byDensity.find((x) => x[1] >= devicePixelRatio) || byDensity.at(-1);
     const [w, h] = size(cs);
-    if (!url.startsWith('data:') && !smallBox(w, h)) return null; // don't fetch photos twice
+    if (!url.startsWith('data:')) {
+      if (!smallBox(w, h)) return null; // don't fetch photos twice
+      // The browser hasn't loaded it yet. A narrower window may show it.
+      if (!el.checkVisibility()) { redoOnResize(el); return null; }
+    }
     const e = icon(url, el);
     if (!e) return null;
     // Repeated images are patterns, unless there's only room for one.
@@ -579,7 +619,8 @@
       // An SVG without a size of its own reports 300 or 150, but is shown as big
       // as there's room for. A copy has a size, so give it that one.
       const sizeless = e.svg && el.width && (el.naturalWidth === 300 || el.naturalHeight === 150);
-      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), e.img.naturalWidth / (sizeless ? el.width : el.naturalWidth));
+      if (sizeless) redoOnResize(el);
+      const image = repaint(e, mapFg(e.ink, bg.orig, bg.mapped), sizeless ? el.naturalWidth / el.width : 1, e.img || el);
       if (image) out.push([el, [['content', image]], []]);
     }
   }
@@ -593,6 +634,17 @@
   function covers(a, b) {
     const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
     return y.width > 0 && x.left <= y.left && x.top <= y.top && x.right >= y.right && x.bottom >= y.bottom;
+  }
+
+  // The color of the sheet behind a dialog. If it's fading in, the final one.
+  function backdropColor(el) {
+    const now = getComputedStyle(el, '::backdrop').backgroundColor;
+    for (const { effect } of el.getAnimations({ subtree: true })) {
+      if (effect?.target !== el || effect.pseudoElement !== '::backdrop') continue;
+      const c = parse(effect.getKeyframes().findLast((k) => k.backgroundColor)?.backgroundColor || '');
+      if (c) return c;
+    }
+    return parse(now);
   }
 
   // Read phase: decide what to write, without touching the DOM.
@@ -706,7 +758,7 @@
     }
     // The sheet over the page behind a dialog. Dark ones work on any theme.
     if ((el.popover || el.localName === 'dialog') && el.matches(':popover-open, :modal')) {
-      const c = parse(getComputedStyle(el, '::backdrop').backgroundColor);
+      const c = backdropColor(el);
       if (c && lstar(c) > 50) pseudo.push(['::backdrop', [['background-color', css(P.bg, c.a)]]]);
     }
     for (const ps of ['::before', '::after']) {
@@ -1181,6 +1233,7 @@
     focused = e.type === 'focusin' ? e.composedPath()[0] : null;
     if (prev?.isConnected) stateRoot(prev);
     if (focused) stateRoot(focused);
+    if (/^(input|textarea)$/.test(focused?.localName)) fieldState.set(focused, stateOf(focused));
     // The boxes around them, for :focus-within.
     const was = new Set(chain(prev)), now = new Set(chain(focused));
     for (const n of [...was, ...now]) if (n.isConnected && was.has(n) !== now.has(n)) stateSingles.add(n);
@@ -1196,6 +1249,18 @@
     const same = t.type === 'radio' && t.name
       ? t.getRootNode().querySelectorAll(`input[type=radio][name="${CSS.escape(t.name)}"]`) : [];
     for (const n of new Set([t, ...same])) stateRoot(up(n) || n);
+  };
+
+  // Typing can turn a field valid, invalid or non-empty, which sites color.
+  const fieldState = new WeakMap();
+  const stateOf = (t) => `${t.validity?.valid} ${t.matches(':placeholder-shown')} ${t.matches(':user-invalid')}`;
+  const onType = (e) => {
+    const t = e.composedPath()[0];
+    if (!/^(input|textarea)$/.test(t?.localName)) return;
+    const now = stateOf(t);
+    if (fieldState.get(t) === now) return;
+    fieldState.set(t, now);
+    for (const n of new Set([up(t) || t, t.form || t])) stateRoot(n);
   };
 
   // Popovers open and close (:popover-open) without any attribute changing.
@@ -1307,6 +1372,8 @@
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('focusout', onFocus, true);
     document.addEventListener('change', onChange, true);
+    document.addEventListener('input', onType, true);
+    window.addEventListener('resize', onResize);
     document.addEventListener('beforetoggle', onToggle, true);
   }
 
@@ -1424,6 +1491,7 @@
       root.addEventListener('mouseover', onPointer, { capture: true, passive: true });
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
+      root.addEventListener('input', onType, true); // from outside, a closed one hides the field
       root.addEventListener('beforetoggle', onToggle, true);
       root.addEventListener('load', onImageLoad, true); // nor does load
       root.addEventListener('beforeinput', onInput, true); // heard outside, it has no ranges
@@ -1559,8 +1627,32 @@
     return location.host;
   }
 
+  // Opened while the site was turned off: look again when the tab is, in case
+  // it was turned back on in another one.
+  let waitingForOn = false;
+  function waitForOn() {
+    if (waitingForOn) return;
+    waitingForOn = true;
+    const stop = () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('focus', look);
+    };
+    const look = () => {
+      if (document.hidden) return;
+      if (P || !chrome.runtime?.id) return stop();
+      chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (r) => {
+        if (chrome.runtime.lastError || P || !r?.enabled) return;
+        stop();
+        init(r);
+      });
+    };
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('focus', look);
+  }
+
   function init(reply) {
-    if (!reply || !reply.enabled) return;
+    if (!reply) return;
+    if (!reply.enabled) return waitForOn();
     P = buildPalette(reply.toml);
     if (!P) return;
     lastToml = reply.toml;
@@ -1632,7 +1724,8 @@
   chrome.runtime.sendMessage({ type: 'owt-init', host: topHost() }, (reply) => {
     if (chrome.runtime.lastError) return;
     if (!started) return begin(reply);
-    if (!P || !reply?.enabled || reply.toml === lastToml) return;
+    if (!P) return reply?.enabled ? init(reply) : undefined;
+    if (!reply?.enabled || reply.toml === lastToml) return;
     const next = buildPalette(reply.toml);
     if (next) { lastToml = reply.toml; P = next; dropPainted(); fullPass(); }
   });

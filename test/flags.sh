@@ -107,13 +107,15 @@ rmdir "$G"; remove; ok "the user's own files stay, even an empty one" 'cmp -s "$
 fresh; ln -s "$H/nowhere" "$C/$V"; add; ok "a dangling link is left alone" '[ ! -e "$H/nowhere" ] && [ -L "$C/$V" ]'
 fresh; isdefault vivaldi-stable.desktop; add; ok "Vivaldi is the default: only its card" '[ $(wc -l < "$NOTES") = 1 ] && grep -Fq "close all Vivaldi windows" "$NOTES"'
 fresh; isdefault helium.desktop; add; ok "Helium is the default: only its card" 'grep -Fq "close all Helium windows" "$NOTES"'
+printf '#!/bin/sh\necho "$*" > "%s"\n' "$T/opened" > "$T/bin/microsoft-edge-stable"; chmod +x "$T/bin/microsoft-edge-stable"
 fresh; isdefault microsoft-edge.desktop; add; add
-ok "Edge is the default: only its card, once" '[ "$(cat "$NOTES")" = "Web Theme in Microsoft Edge Edge needs a few steps by hand. Click to start. --sticky --exec sh $script edge $E $C" ]'
-printf '#!/bin/sh\necho "$*" > "%s"\n' "$T/opened" > "$T/bin/microsoft-edge-stable"; chmod +x "$T/bin/microsoft-edge-stable"; rm -f "$T/opened" "$T/clip"; : > "$NOTES"
+ok "Edge gets a flags file" '[ "$(cat "$C/microsoft-edge-stable-flags.conf")" = "--load-extension=$E" ]'
+ok "Edge is the default: only its card, once" '[ "$(cat "$NOTES")" = "Web Theme in Microsoft Edge Edge needs one switch turned on. Click to start. --sticky --exec sh $script edge $E $C" ]'
+rm -f "$T/opened"; : > "$NOTES"
 PATH="$T/bin:$T/tools" sh "$script" edge "$E" "$C"
-ok "clicking it helps with Edge" '[ "$(cat "$T/clip")" = "$E" ] && grep -q "edge://extensions" "$NOTES" && [ -e "$T/opened" ]'
+ok "clicking it helps with Edge" 'grep -q "edge://extensions" "$NOTES" && [ -e "$T/opened" ]'
 : > "$NOTES"; remove; ok "cards stay while the plugin is installed" '[ ! -s "$NOTES" ]'
-rmdir "$G"; remove; ok "removing the plugin clears its cards" '[ $(grep -c "^dismiss " "$NOTES") = 3 ]'
+rmdir "$G"; remove; ok "removing the plugin clears its cards" '[ $(grep -c "^dismiss " "$NOTES") = 4 ]'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED

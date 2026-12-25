@@ -15,15 +15,16 @@
 # - remove: does nothing if the plugin is still there and on a few seconds later
 #   (the shell also unloads plugins when it reloads or quits). It matters: a
 #   browser told to load a missing folder shows an error at every start.
-# - Google Chrome and Edge ignore that line. If one is the default browser (or
-#   Chrome is installed and we don't know the default), one notification offers
-#   to help with loading the extension by hand; clicking it runs "chrome" or
-#   "edge", which copies the folder's path, shows the steps and opens the
+# - Edge turns such extensions off again unless its Developer mode is on, which
+#   only the user can do. Google Chrome ignores the line, so there the extension
+#   has to be loaded by hand. If one of them is the default browser (or Chrome is
+#   installed and we don't know the default), one notification offers to help;
+#   clicking it runs "edge" or "chrome", which shows the steps and opens the
 #   browser. Neither lets other programs open its extensions page.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
-names='chromium brave brave-origin vivaldi helium' # the ones this was tested with
+names='chromium brave brave-origin vivaldi helium edge' # the ones this was tested with
 about() { # name: sets the flags file, command and label
   f=$conf/$1-flags.conf cmd=$1
   case $1 in
@@ -32,6 +33,7 @@ about() { # name: sets the flags file, command and label
     brave-origin) label='Brave Origin' ;;
     vivaldi) label=Vivaldi cmd=vivaldi-stable f=$conf/vivaldi-stable.conf ;;
     helium) label=Helium cmd=helium-browser f=$conf/helium-browser-flags.conf ;;
+    edge) label='Microsoft Edge' cmd=microsoft-edge-stable f=$conf/microsoft-edge-stable-flags.conf ;;
   esac
 }
 flag='--load-extension='
@@ -146,24 +148,29 @@ add() {
   case $restart in *', '*) restart="${restart%, *} and ${restart##*, }" ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
   case $default in
-    microsoft-edge.desktop) byhand edge ;;
-    ''|google-chrome.desktop) ! command -v google-chrome-stable >/dev/null || byhand chrome ;;
+    microsoft-edge.desktop) ! noted edge || offer edge microsoft-edge 'Microsoft Edge' 'Edge needs one switch turned on. Click to start.' ;;
+    ''|google-chrome.desktop) ! command -v google-chrome-stable >/dev/null ||
+      offer chrome google-chrome 'Google Chrome' 'Chrome needs a few steps by hand. Click to start.' ;;
   esac
 }
 
-byhand() { # chrome or edge: offers help, once
-  if [ "$1" = edge ]; then n=microsoft-edge l='Microsoft Edge'; else n=google-chrome l='Google Chrome'; fi
-  if noted $n; then return; fi
-  note $n
-  notify "Web Theme in $l" "${l#* } needs a few steps by hand. Click to start." --sticky --exec sh "$0" "$1" "$ext" "$conf"
+offer() { # mode, name in the record, browser, text
+  if noted "$2"; then return; fi
+  note "$2"
+  notify "Web Theme in $3" "$4" --sticky --exec sh "$0" "$1" "$ext" "$conf"
 }
 
-steps() { # browser, command, its extensions page
+# A card shows two lines.
+chrome() {
   printf %s "$ext" | wl-copy || die "could not copy $ext"
-  # A card shows two lines.
-  notify "Folder copied. Now, in $1:" "1. $3, Developer mode on
+  notify "Folder copied. Now, in Chrome:" "1. chrome://extensions, Developer mode on
 2. Load unpacked, Ctrl+L, paste, Enter" --sticky
-  exec "$2" --new-window
+  exec google-chrome-stable --new-window
+}
+edge() {
+  notify "Web Theme, now in Edge:" "1. edge://extensions, Developer mode on
+2. Close all Edge windows, open it again" --sticky
+  exec microsoft-edge-stable --new-window
 }
 
 remove() {
@@ -185,7 +192,7 @@ remove() {
   # A later install starts over.
   [ -L "$own" ] || rm -f -- "$own/.browsers"
   # These stay on screen until they're clicked.
-  for n in 'Web Theme in ' 'Web Theme is installed' 'Folder copied. Now, in '; do omarchy-notification-dismiss "$n"; done
+  for n in 'Web Theme in ' 'Web Theme is installed' 'Folder copied. Now, in ' 'Web Theme, now in '; do omarchy-notification-dismiss "$n"; done
 }
 
 # Read to the end before doing anything: the plugin folder, this file included,
@@ -197,8 +204,8 @@ main() {
   case $ext in *[!A-Za-z0-9._/-]*) die "$ext has characters a flags file can't hold; load the extension by hand" ;; esac
   case $1 in
     add) add ;;
-    chrome) steps Chrome google-chrome-stable chrome://extensions ;;
-    edge) steps Edge microsoft-edge-stable edge://extensions ;;
+    chrome) chrome ;;
+    edge) edge ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
     *) die "unknown mode: $1" ;;
   esac
