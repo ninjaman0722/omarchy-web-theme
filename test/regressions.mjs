@@ -203,7 +203,7 @@ const lum = (s) => { const [r, g, b] = s.match(/[\d.]+/g).map(Number); return r 
 let failed = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  (${detail})`); if (!ok) failed++; };
 
-// Disabled site: badge says "off" and the page is left alone.
+// Disabled site: the button says so and the page is left alone.
 await go('text');
 let sw = null;
 for (const t of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === 'service_worker')) {
@@ -212,9 +212,9 @@ for (const t of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).fi
 }
 await sw.ev(`chrome.storage.local.set({disabled: ['${new URL(base).host}']})`);
 await go('text');
-const badge = await sw.ev(`chrome.tabs.query({}).then(ts => chrome.action.getBadgeText({tabId: ts[0].id}))`);
+const title = await sw.ev(`chrome.tabs.query({}).then(ts => chrome.action.getTitle({tabId: ts[0].id}))`);
 const untouched = await cs('#strong', 'color');
-check('disabled site: badge + untouched', badge === 'off' && untouched === 'rgb(17, 17, 17)', `badge=${badge} text=${untouched}`);
+check('disabled site: button + untouched', /off for this site/.test(title) && untouched === 'rgb(17, 17, 17)', `title=${title} text=${untouched}`);
 await sw.ev(`chrome.storage.local.set({disabled: []})`);
 sw.ws.close();
 
@@ -303,6 +303,8 @@ check('custom element themed without touching its inline style', mcStyle === '--
 
 // --- round-2 audit ---
 const ctr = (a, b) => { const L = (s) => { const [r, g, bb] = s.match(/[\d.]+/g).map(Number).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * bb; }; const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// Brave and Helium add a little noise to pixels read from a canvas.
+const near = (a, b) => { const n = (s) => String(s).match(/\d+/g) || [], x = n(a), y = n(b); return x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) <= 2); };
 const centerOf = (expr) => page.ev(`(() => { const r = (${expr}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
 const moveTo = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(250); };
 
@@ -426,7 +428,7 @@ await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'cl
 await t('pressed color shows and ends on release', 'active', async () => { const [x, y] = await mid('#b'); await move(x, y); await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await sleep(250); const v = await cs('#b', 'backgroundColor'); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); await sleep(250); const w = await cs('#b', 'backgroundColor'); return [v === RED && w !== RED, `pressed=${v} released=${w}`]; });
 await t('closed shadow root themed', 'closed', async () => { const v = await ev(`getComputedStyle(sr.getElementById('p')).backgroundColor`); return [v !== 'rgb(255, 255, 255)', v]; });
 await t('::before in shadow root themed', 'shpseudo', async () => { const v = await ev(`getComputedStyle(document.getElementById('h').shadowRoot.getElementById('p'),'::before').backgroundColor`); return [v !== 'rgb(255, 255, 204)', v]; });
-await t('colored editor text repainted, HTML untouched', 'edcolor', async () => { const h = await ev(`document.getElementById('e').innerHTML`); const hl = await ev(`[...CSS.highlights.keys()].length`); await send('Page.captureScreenshot'); const v = await cs('#s', 'color'); const [x, y] = await mid('#s'); const seen = await colorsIn(x - 60, y - 12, 120, 24); return [hl > 0 && seen.has('216,222,233') && !seen.has('0,0,0') && !/216|owt/.test(h), `color=${v} highlights=${hl} painted=${[...seen].slice(0, 3).join(' ')}`]; });
+await t('colored editor text repainted, HTML untouched', 'edcolor', async () => { const h = await ev(`document.getElementById('e').innerHTML`); const hl = await ev(`[...CSS.highlights.keys()].length`); await send('Page.captureScreenshot'); const v = await cs('#s', 'color'); const [x, y] = await mid('#s'); const seen = await colorsIn(x - 60, y - 12, 120, 24); return [hl > 0 && [...seen].some((c) => near(c, '216,222,233')) && ![...seen].some((c) => near(c, '0,0,0')) && !/216|owt/.test(h), `color=${v} highlights=${hl} painted=${[...seen].slice(0, 3).join(' ')}`]; });
 await t('joining editor lines writes no theme color', 'edmerge', async () => { await ev(`(()=>{const e=document.getElementById('e');e.focus();getSelection().collapse(document.getElementById('p2').firstChild,0)})()`); await sleep(200); await cmd('deleteBackward'); const h = await ev(`document.getElementById('e').innerHTML`); return [!/216|173|rgb\((?!51|119)/.test(h), h]; });
 await t('joining editor lines, inherited color', 'edplain', async () => { await ev(`(()=>{document.getElementById('e').focus();getSelection().collapse(document.getElementById('p2').firstChild,0)})()`); await sleep(200); await cmd('deleteBackward'); const h = await ev(`document.getElementById('e').innerHTML`); return [!/color/.test(h), h]; });
 await t('designMode document content untouched', 'dmode', async () => { await ev(`document.body.append(document.createElement('hr'))`); await sleep(400); const h = await ev(`document.body.innerHTML`); return [!/style=/.test(h), h.slice(0,200)]; });
@@ -493,9 +495,9 @@ await t('number of generated rules is capped', 'manycolors', async () => { const
 await t('copying inside a shadow root carries no theme colors', 'shcopy', async () => { const [x, y] = await ev(`(r=>[r.x+20,r.y+8])(h.shadowRoot.getElementById('p').getBoundingClientRect())`); for (const n of [1, 2, 3]) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); await sleep(200); await cmd('copy'); await ev(`document.getElementById('t').focus()`); await cmd('paste'); const g = String(await ev(`window.got`)); const k = await ev(`getComputedStyle(document.querySelector('#h').shadowRoot.getElementById('p')).color`); return [g.includes('rgb(34, 34, 34)') && !/216, 222|owt/.test(g) && k === FG, `${k} ${g.slice(-110)}`]; });
 await t('dragged logo is not inverted', 'logo', async () => { const d = await drag(await mid('#l')); const h = (d?.items || []).filter((i) => i.mimeType === 'text/html').map((i) => i.data.replace(/data:image[^"]+/, '..')).join(); await sleep(200); return [/<img/.test(h) && !/invert|owt/.test(h) && await cs('#l', 'filter') === 'invert(1)', h]; });
 await t('custom element with a color transition recovers', 'cardfade', async () => { const a = await cs('#mc', 'backgroundColor'); await ev(`mc.classList.add('hi')`); await sleep(800); const b = await cs('#mc', 'backgroundColor'); await ev(`mc.classList.remove('hi')`); await sleep(800); const k = await cs('#mc', 'backgroundColor'); return [a === k && b === BLUE, `${a} -> ${b} -> ${k}`]; });
-await t('sprite icons follow the place they are used', 'sprite', async () => { const o = []; for (const i of ['i1', 'i2', 'i3', 'i4']) { const [x, y] = await mid('#' + i); o.push([...await colorsIn(x - 2, y - 2, 4, 4)][0]); } return [o.join(' ') === '34,39,48 163,190,140 216,222,233 191,97,106', o.join(' ')]; });
+await t('sprite icons follow the place they are used', 'sprite', async () => { const o = []; for (const i of ['i1', 'i2', 'i3', 'i4']) { const [x, y] = await mid('#' + i); o.push([...await colorsIn(x - 2, y - 2, 4, 4)][0]); } return [near(o, '34,39,48 163,190,140 216,222,233 191,97,106'), o.join(' ')]; });
 await t('icon cut-outs stay readable, also after a redo', 'badge', async () => { const g = async () => [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))].map((n) => n.toFixed(1)).join(' '); const play = ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')); const a = await g(), f = await cs('#hole', 'fill'); await ev(`hole.setAttribute('class','x')`); await sleep(300); return [play >= 2.5 && a === await g() && f === await cs('#hole', 'fill'), `${a} | ${f} -> ${await cs('#hole', 'fill')}`]; });
-await t('shapes inside a mask keep their colors', 'mask', async () => { const v = await cs('#k rect', 'fill'); const [x, y] = await mid('#v'); const p = [...await colorsIn(x - 2, y - 2, 4, 4)][0]; return [v === 'rgb(255, 255, 255)' && p === '129,161,193', `${v} painted ${p}`]; });
+await t('shapes inside a mask keep their colors', 'mask', async () => { const v = await cs('#k rect', 'fill'); const [x, y] = await mid('#v'); const p = [...await colorsIn(x - 2, y - 2, 4, 4)][0]; return [v === 'rgb(255, 255, 255)' && near(p, '129,161,193'), `${v} painted ${p}`]; });
 await t('focus ring visible, faint outline stays faint', 'ring', async () => { await ev(`b.focus()`); await sleep(250); const bg = await cs('body', 'backgroundColor'), o = ctr(await cs('#b', 'outlineColor'), bg), q = ctr(await cs('#q', 'outlineColor'), bg); return [o >= 3 && q < 3, `ring ${o.toFixed(2)}:1 quiet ${q.toFixed(2)}:1`]; });
 await t(':focus-within shows and ends', 'form', async () => { const a = await cs('#w', 'borderTopColor'); await ev(`document.getElementById('n').focus()`); await sleep(250); const b = await cs('#w', 'borderTopColor'); await ev(`document.activeElement.blur()`); await sleep(250); const k = await cs('#w', 'borderTopColor'); return [a === k && b === BLUE, `${a} -> ${b} -> ${k}`]; });
 await t('only one radio button looks selected', 'form', async () => { await ev(`r1.focus()`); const o = []; for (let i = 0; i < 2; i++) { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }); await sleep(300); o.push((await Promise.all(['#s1', '#s2', '#s3'].map((s) => cs(s, 'backgroundColor')))).map((c) => (c === BLUE ? 'X' : '-')).join('')); } return [o.join() === '-X-,--X', o.join()]; });
@@ -601,9 +603,9 @@ await t('requests to other servers carry no page address', 'icons', async () => 
 svgLog.length = 0; busiest = 0;
 await t('icon requests are limited, at once and in total', 'many', async () => { await sleep(5000); const n = svgLog.filter((r) => r.cors).length, last = await ev(`getComputedStyle(document.body.lastElementChild).backgroundImage`); return [n === 300 && busiest <= 6 && last.includes('n399.svg'), `${n} requests, ${busiest} at once, last one ${last}`]; });
 await t('memory for icons is limited; the rest keep their colors', 'heavy', async () => { await sleep(1500); const n = await ev(`[...document.querySelectorAll('i')].filter(e=>getComputedStyle(e).backgroundImage!==e.style.backgroundImage).length`); return [n > 10 && n <= 33, `${n} of 120 repainted (250x250, 8 MB)`]; });
-await t('image icons take the theme color', 'icons', async () => { const o = {}; for (const [k, s, dx] of [['bg', '#a', 0], ['mask', '#msk', 0], ['cross', '#cross', 0]]) { const [x, y] = await mid(s); o[k] = [...await colorsIn(x - 4, y - 6, 8, 3)][0]; } const [px, py] = await ev(`(r=>[r.x+6,r.y+8])(p.getBoundingClientRect())`); o.pseudo = (await cs('#p', 'backgroundImage', '::before')).includes('data:image/png'); const v = JSON.stringify(o); return [Object.values(o).slice(0, 3).every((c) => /^(216,222,233|173,181,196)$/.test(c)) && o.pseudo, v]; });
+await t('image icons take the theme color', 'icons', async () => { const o = {}; for (const [k, s, dx] of [['bg', '#a', 0], ['mask', '#msk', 0], ['cross', '#cross', 0]]) { const [x, y] = await mid(s); o[k] = [...await colorsIn(x - 4, y - 6, 8, 3)][0]; } const [px, py] = await ev(`(r=>[r.x+6,r.y+8])(p.getBoundingClientRect())`); o.pseudo = (await cs('#p', 'backgroundImage', '::before')).includes('data:image/png'); const v = JSON.stringify(o); return [Object.values(o).slice(0, 3).every((c) => near(c, '216,222,233') || near(c, '173,181,196')) && o.pseudo, v]; });
 await t('patterns, photos and refused images keep their colors', 'icons', async () => { const v = [await cs('#pat', 'backgroundImage'), await cs('#no', 'backgroundImage'), await cs('#phot', 'content'), await cs('#phot', 'filter')]; return [v[0].includes('svg+xml') && v[1].includes('refuse.svg') && v[2] === 'normal' && v[3] === 'none', v.map((s) => s.slice(0, 40)).join(' | ')]; });
-await t("a logo's dark lettering is lightened, its colors stay", 'icons', async () => { const [x, y] = await ev(`(r=>[r.x,r.y])(mix.getBoundingClientRect())`); const word = [...await colorsIn(x + 60, y + 12, 20, 5)][0], red = [...await colorsIn(x + 10, y + 10, 10, 8)][0]; return [word === '216,222,233' && red === '234,67,53' && await ev(`mix.width+'x'+mix.height`) === '120x30', `${word} / ${red}`]; });
+await t("a logo's dark lettering is lightened, its colors stay", 'icons', async () => { const [x, y] = await ev(`(r=>[r.x,r.y])(mix.getBoundingClientRect())`); const word = [...await colorsIn(x + 60, y + 12, 20, 5)][0], red = [...await colorsIn(x + 10, y + 10, 10, 8)][0]; return [near(word, '216,222,233') && near(red, '234,67,53') && await ev(`mix.width+'x'+mix.height`) === '120x30', `${word} / ${red}`]; });
 await t('page that forbids data: images keeps its icons', 'csp', async () => { await sleep(900); const v = await cs('#a', 'backgroundImage'); return [v.includes('icon.svg'), v]; });
 await t('popover is readable, from its first frame', 'popover', async () => { const v = JSON.parse(await ev(`(async()=>{const e=document.getElementById('pop'),out=[];e.showPopover();for(let i=0;i<4;i++){await new Promise(requestAnimationFrame);await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});const s=getComputedStyle(e);out.push([s.color,s.backgroundColor])}return JSON.stringify(out)})()`)); const r = v.map(([f, b]) => +ctr(f, b).toFixed(1)); return [r.every((x) => x >= 4.5), `${r} ${v[0]}`]; });
 await t('popover in a shadow root is readable', 'popover', async () => { const [f, b] = JSON.parse(await ev(`(async()=>{const e=document.getElementById('h').shadowRoot.getElementById('p');e.showPopover();await new Promise(r=>setTimeout(r,300));const s=getComputedStyle(e);return JSON.stringify([s.color,s.backgroundColor])})()`)); return [ctr(f, b) >= 4.5, `${f} on ${b}`]; });
@@ -633,7 +635,6 @@ for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], 
 copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
 await go('text'); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
 const painted = async (sel, dx, dy) => { const r = await ev(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return [r.x,r.y]})()`); return [...await colorsIn(r[0] + dx, r[1] + dy, 2, 2)][0]; };
-const near = (a, b) => a.split(',').every((v, i) => Math.abs(v - b.split(',')[i]) <= 2); // some browsers add noise to images
 await t('icons that share a file are repainted one by one', 'sheet', async () => {
   await sleep(600);
   const v = [await painted('#a', 8, 4), await painted('#e', 8, 4), await painted('#g', 8, 4), await painted('#d', 4, 2), await painted('#c', 8, 4), await painted('#two', 6, 4), await painted('#two', 14, 4)];
@@ -649,6 +650,49 @@ await t('hovering a big container recolors what is inside', 'bighover', async ()
 });
 await t("a component's !important in a cascade layer is themed", 'shlayer', async () => { const v = await ev(`['p','q'].map(i=>getComputedStyle(h.shadowRoot.getElementById(i)).backgroundColor+' '+h.shadowRoot.getElementById(i).hasAttribute('style')).join(' / ')`); return [!v.includes('255, 251, 230') && v.endsWith('false'), v]; });
 await t('resetting a form resets its colors', 'reset', async () => { const [x, y] = await mid('#i'), a = await cs('#s', 'backgroundColor'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await move(1100, 850); const b = await cs('#s', 'backgroundColor'); await ev('f.reset()'); await sleep(300); const c = await cs('#s', 'backgroundColor'); return [b === RED && a === c, `${a} -> ${b} -> ${c}`]; });
+
+// Community themes: older names for the colors, and a selection color meant for dark text.
+await t('theme with the old color0-15 names', 'theme', async () => {
+  writeFileSync(join(ext, 'colors.toml'), `accent = "#6e6a58"\nforeground = "#ebdbb2"\nbackground = "#0d0d0d"\nselection_background = "#ebdbb2"\ncolor0 = "#0d0d0d"\ncolor1 = "#d35f5f"\ncolor2 = "#a3850e"\ncolor3 = "#4d574e"\ncolor4 = "#6e6a58"\ncolor5 = "#bfa75d"\ncolor6 = "#7a6a2c"\ncolor7 = '#f6f1dd'\ncolor8 = "#303531"\n`);
+  await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'), red = await cs('#a', 'color');
+  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  return [bg === 'rgb(13, 13, 13)' && ctr(card, fg) >= 7 && ctr(card, bg) > 1.03, `page ${bg}, card ${card}, text ${fg}, ${red}`];
+});
+
+// The toolbar popup, opened as a page. The tab it's about is made up, and noted when reloaded.
+const popup = async (url, dark = true) => {
+  const id = await worker('chrome.runtime.id');
+  await send('Page.enable');
+  const { result } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'chrome-extension:') { chrome.tabs.query = async () => [{ id: 7, url: ${JSON.stringify(url)} }]; chrome.tabs.reload = (t) => { window.reloaded = t; }; chrome.tabs.sendMessage = async () => ${dark}; }` });
+  await send('Page.navigate', { url: `chrome-extension://${id}/popup.html` }); await sleep(800);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: result.identifier });
+};
+const flip = async (sel) => { const [x, y] = await mid(sel); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(300); };
+const saved = () => worker(`chrome.storage.local.get(['disabled', 'crossIcons']).then((s) => JSON.stringify([s.disabled || [], !!s.crossIcons]))`);
+await t('popup: turns the theme off and on for the site', 'text', async () => {
+  await worker(`chrome.storage.local.set({disabled:['other.example'],crossIcons:false})`);
+  await popup('https://site.example:8443/a?b'); const look = () => ev(`[$('host').textContent, $('site').checked, window.reloaded, $('state').textContent].join()`);
+  const a = await look(); await flip('#site'); const b = await look(), c = await saved(); await flip('#site'); const d = await saved();
+  return [a === 'site.example:8443,true,,Themed' && b.startsWith('site.example:8443,false,7,') && c === '[["other.example","site.example:8443"],false]' && d === '[["other.example"],false]', [a, b, c, d].join(' | ')];
+});
+await t('popup: the icon setting, in the theme\'s colors', 'text', async () => {
+  await popup('https://site.example/'); const a = await ev(`$('icons').checked`); await flip('#icons'); const b = await saved(); await popup('https://site.example/'); const c = await ev(`$('icons').checked`), bg = await cs('body', 'backgroundColor');
+  await worker(`chrome.storage.local.set({disabled:[],crossIcons:false})`); return [!a && b === '[["other.example"],true]' && c && bg === 'rgb(46, 52, 64)', [a, b, c, bg].join(' | ')];
+});
+await t('popup: dark or light like the site where the theme is off', 'text', async () => {
+  await worker(`chrome.storage.local.set({disabled:['off.example'],crossIcons:false})`); const v = [];
+  for (const [u, dark] of [['https://off.example/', true], ['https://off.example/', false], ['https://on.example/', false]]) { await popup(u, dark); v.push(await cs('body', 'backgroundColor')); }
+  await flip('#site'); v.push(await cs('body', 'backgroundColor')); await worker(`chrome.storage.local.set({disabled:[]})`);
+  return [v.join() === 'rgb(31, 31, 31),rgb(255, 255, 255),rgb(46, 52, 64),rgb(255, 255, 255)', v.join(' ')];
+});
+for (const [name, p, dark] of [['light', 'text', false], ['dark', 'darkbadge', true]]) await t(`a ${name} page says so, theme on or off`, 'text', async () => {
+  const ask = () => worker(`chrome.tabs.query({}).then((ts) => chrome.tabs.sendMessage(ts[0].id, {type:'owt-dark'}, {frameId:0})).catch(String)`);
+  await go(p); const a = await ask(); await worker(`chrome.storage.local.set({disabled:['${new URL(base).host}']})`); await go(p); const b = await ask(); await worker(`chrome.storage.local.set({disabled:[]})`);
+  return [a === dark && b === dark, `${a} ${b}`];
+});
+await t('popup: nothing to switch on browser pages', 'text', async () => { const v = []; for (const u of ['chrome://extensions/', 'file:///a.html', undefined]) { await popup(u); v.push(await ev(`$('site').disabled && !$('site').checked`)); } return [v.every((x) => x === true), v.join()]; });
+await t('toolbar icon is drawn in the theme\'s colors', 'text', async () => { const v = await worker(`(()=>{const i=icon({accent:'#ff0000',background:'#00ff00'});return [16,32].map(s=>i[s].width+':'+[...i[s].data.slice((s*(s/8|0)+s/2)*4,(s*(s/8|0)+s/2)*4+3)]).join(' ')+' '+(shown.length>0)})()`); return [near(v, '16:255,0,0 32:255,0,0') && v.endsWith('true'), v]; });
 
 // Last, because it cuts the open tab off from the extension, as an update or turning it off does.
 await t('an open tab stays themed after the extension is reloaded', 'latecss', async () => {

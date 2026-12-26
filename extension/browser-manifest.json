@@ -3,13 +3,18 @@
   "name": "Omarchy Web Theme",
   "version": "0.4.2",
   "description": "Repaints websites with the current Omarchy theme palette.",
-  "permissions": ["storage", "activeTab", "contextMenus"],
-  "background": { "service_worker": "background-2.js" },
-  "action": { "default_title": "Omarchy Web Theme: click to toggle for this site" },
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "permissions": ["storage", "activeTab"],
+  "background": { "service_worker": "background-3.js" },
+  "action": {
+    "default_title": "Omarchy Web Theme",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icon-16.png", "32": "icon-32.png" }
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["palette-1.js", "content.js"],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true

@@ -93,7 +93,7 @@ ours() { # name: did we install this exact file?
 source_of() { case $1 in manifest.json) echo "$src/browser-manifest.json" ;; *) echo "$src/$1" ;; esac; }
 
 names=manifest.json
-for f in "$src"/*.js; do
+for f in "$src"/*.js "$src"/*.html "$src"/*.png; do
   [ -f "$f" ] || continue
   n=${f##*/}
   case $n in *[!A-Za-z0-9._-]*) die "unexpected file name: $n" ;; esac
@@ -129,8 +129,8 @@ for n in $names; do
   cmp -s -- "$(source_of "$n")" "./$n" && private "./$n" && continue
   put "$n" < "$(source_of "$n")" || die "could not install $n"
 done
-# Scripts an older version installed and this one no longer ships.
-for n in *.js; do
+# Files an older version installed and this one no longer ships.
+for n in *.js *.html *.png; do
   case " $names " in *" $n "*) continue ;; esac
   if ours "$n"; then rm -f -- "./$n"; fi
 done

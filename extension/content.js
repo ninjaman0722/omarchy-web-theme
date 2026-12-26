@@ -99,9 +99,8 @@
   // Returns null for an empty or half-written colors.toml, so a bad file
   // never paints the page grey-on-grey.
   function buildPalette(toml) {
-    const v = {};
-    for (const m of (toml || '').matchAll(/^\s*([a-z_]+)\s*=\s*"(#[0-9a-fA-F]{6})"/gm)) v[m[1]] = m[2];
-    if (!v.background || !v.foreground) return null;
+    const v = themeColors(toml); // palette-1.js
+    if (!v) return null;
     const pick = (...keys) => hex(v[keys.find((k) => v[k])] || v.foreground);
     const p = {
       bg: pick('background'),
@@ -117,6 +116,11 @@
     // Some themes' light_foreground is the stronger of the two: strong text
     // should get whichever stands out more.
     if (contrast(p.fg2, p.bg) > contrast(p.fg, p.bg)) [p.fg, p.fg2] = [p.fg2, p.fg];
+    // Text has to stay readable on surfaces. Many themes' selection color is
+    // meant for dark text on a bright bar instead.
+    const surface = (c) => contrast(c, p.fg) >= 3 && Math.abs(lstar(c) - lstar(p.bg)) < 40;
+    if (!surface(p.selection)) p.selection = mix(p.bg, p.fg, 0.2);
+    if (!surface(p.raised)) p.raised = mix(p.bg, p.fg, 0.08);
     // Some themes' raised color is (nearly) the background itself; cards
     // would disappear.
     if (Math.abs(lstar(p.raised) - lstar(p.bg)) < 2) p.raised = mix(p.bg, p.selection, 0.35);
@@ -1823,6 +1827,12 @@
 
   // Only HTML pages: standalone SVG/XML documents are images, leave them be.
   if (!(document instanceof HTMLDocument)) return;
+  // The popup looks like the page where the theme is off: is the site itself dark?
+  chrome.runtime.onMessage.addListener((msg, _, answer) => {
+    if (msg?.type !== 'owt-dark') return;
+    if (!P || off) detectBase();
+    answer(baseL < 50);
+  });
   // The worker may have to start up first; the last palette it saved is
   // available sooner. The worker's answer then corrects it if it's stale.
   let started = false;

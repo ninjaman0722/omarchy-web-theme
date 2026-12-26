@@ -19,6 +19,8 @@ Then restart your browser when the notification asks for it (it names your defau
 
 Open tabs pick up a theme switch the next time you focus them.
 
+Themes you made or installed yourself work too, including older ones that name their colors `color0` to `color15`.
+
 ### Microsoft Edge: one switch
 
 The plugin sets Edge up too, but Edge turns such extensions off again the second time it starts, unless you allow them: go to `edge://extensions`, turn on **Developer mode** (bottom left), then close all Edge windows and open it again. A notification reminds you if Edge is your default browser, or if it's set to turn the extension off.
@@ -36,8 +38,12 @@ The same steps should work in other Chromium-based browsers (not tested), or if 
 
 ## Use
 
-- Click the toolbar button to turn the theme off or on for the current site. The badge shows `off` while it's off.
-- If a site's icons stay dark (Gmail's do), right-click the toolbar button and turn on **Repaint icons from other servers**. It's off by default because of what those servers get to see: read [Permissions and privacy](#permissions-and-privacy) first.
+Click the toolbar button for a small popup with two switches:
+
+- **The site you're on:** turns the theme off or on there and reloads the page. While it's off, the button is grey and the popup is plain dark or light, like the site.
+- **Icons from other servers:** turn this on if a site's icons stay dark (Gmail's do). It's off by default because of what those servers get to see: read [Permissions and privacy](#permissions-and-privacy) first.
+
+If you don't see the button, open the browser's extensions menu (the puzzle piece) and pin it.
 
 ## Update
 
@@ -67,10 +73,10 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 
 ## Permissions and privacy
 
-- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner), `activeTab` (for the toolbar button) and `contextMenus` (for the setting in that button's menu).
+- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, and a copy of the last palette so pages are themed sooner) and `activeTab` (so the button's popup can tell which site you're on).
 - It collects nothing. The palette is read from a file in its own folder.
 - Small icons and logos from the site itself are read so they can be repainted. Images on the page are read as they're shown, including ones another server explicitly shares with the site, and CSS backgrounds are taken from the browser's cache, so nothing is requested for this. A background the browser didn't keep, or that came through a redirect, keeps its colors.
-- With **Repaint icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
+- With **Icons from other servers** turned on (it's off by default), the extension also asks other servers for small icons the page shows, a second time. Those requests carry no cookies and not the page's address, but the browser always includes the site's name (such as `https://mail.google.com`), so those servers can see which site you're on, and your IP address. Usually they already saw both when the page loaded the icon.
 - The shell service runs `sync-extension.sh` once when the shell starts. It writes only to `~/.local/share/omarchy-web-theme/extension`: the extension's files (only when they changed), a `colors.toml` symlink to `~/.local/state/omarchy/current/theme/colors.toml`, and `.installed`, a list of checksums of the files it put there. It replaces or removes only files it installed itself. If it finds something else in their place, or if that folder is a symlink or can be written to by another account, it changes nothing and logs a warning.
 - `browser-flags.sh` runs after that. In `~/.config/chromium-flags.conf`, `brave-flags.conf`, `brave-origin-flags.conf`, `vivaldi-stable.conf`, `helium-browser-flags.conf` and `microsoft-edge-stable-flags.conf` it adds that folder to the `--load-extension=` line (or adds the line if there is none) and changes nothing else. If one of these browsers is installed without such a file, it makes one, and deletes it again on removal unless you've added to it. It does this once per file, noted in `~/.local/share/omarchy-web-theme/.browsers`. If a file isn't private to you, or has a line it doesn't understand, it leaves it alone and logs a warning. When the shell unloads the plugin, it checks a few seconds later whether the plugin was removed or turned off, and if so takes its entry out again. It shows one notification, about your default browser (or, if that's one it doesn't know, one for the browsers it set up and one for Google Chrome if you have it). Clicking the one about Chrome puts the folder's path on your clipboard and opens Chrome, and the one about Edge opens Edge; neither changes any of the browser's own files. To see whether the extension still needs Developer mode or loading by hand there, it looks in Edge's and Chrome's `Preferences` files (in `~/.config/microsoft-edge` and `~/.config/google-chrome`) for two things: this extension's entry and the Developer mode switch. It only reads them, and nothing leaves your computer. If something is still missing, the notification comes back when the shell starts, at most once a day and three times in all per browser.
 
@@ -120,6 +126,8 @@ None to install. The service uses `sh`, coreutils, `awk`, `jq`, `wl-copy` and Om
 `extension/` isn't loadable as it is: its manifest is kept as `browser-manifest.json`, because the plugin marketplace allows only one `manifest.json` per repository (Omarchy's). `sync-extension.sh` installs it as `manifest.json`.
 
 Colors are applied through shared style rules and a `data-owt` attribute on each element, not as inline styles, so a page that reads or saves its own HTML doesn't pick up theme colors. At most it saves the `data-owt` attributes, which do nothing by themselves. Inline colors are used only for the box of a rich-text editor, elements around it that have a style of their own, elements the site forces a color on with `!important` (in their own style or in a cascade layer), and anything past 500 different color combinations on one page.
+
+The toolbar icon is drawn by `background-3.js` in the current theme's colors. The PNGs are for places that need a fixed image, such as the extensions page, and are made from the drawings in `art/` with `rsvg-convert`.
 
 The tests load a copy of the extension in headless Chromium with a fixed Nord palette, so they don't touch your live one:
 

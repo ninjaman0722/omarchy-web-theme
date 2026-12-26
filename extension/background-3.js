@@ -1,0 +1,69 @@
+// Rename this file (and its entry in browser-manifest.json) whenever it changes:
+// after an update, browsers keep running the old code under the same name, even
+// after a restart and with a new version number.
+
+// Serves the palette (colors.toml, kept fresh by the plugin's Service.qml)
+// and the per-site on/off list to content scripts, and draws the toolbar icon.
+// The settings themselves are changed in popup.js.
+
+importScripts('palette-1.js');
+
+async function readPalette() {
+  try {
+    const res = await fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' });
+    return res.ok ? await res.text() : '';
+  } catch {
+    return ''; // content.js treats an empty palette as "do nothing"
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'owt-init') return;
+  (async () => {
+    const [toml, stored] = await Promise.all([readPalette(), chrome.storage.local.get(['disabled', 'toml'])]);
+    const enabled = !msg.host || !(stored.disabled || []).includes(msg.host);
+    reply({ toml, enabled });
+    if (toml && toml !== stored.toml) chrome.storage.local.set({ toml });
+    showIcon(toml);
+    // A tab's own icon is reset on navigation, so the top frame asks again.
+    if (sender.tab && sender.frameId === 0 && !enabled) {
+      const tabId = sender.tab.id;
+      chrome.action.setIcon({ tabId, imageData: icon(GREY) }).catch(() => {}); // closed by now
+      chrome.action.setTitle({ tabId, title: 'Omarchy Web Theme (off for this site)' }).catch(() => {});
+    }
+  })();
+  return true; // async reply
+});
+
+// --- the icon: a browser window with lines of text, in the theme's colors ---
+const GREY = { accent: '#8c8c8c', background: '#3c3c3c', green: '#b4b4b4', red: '#b4b4b4', yellow: '#b4b4b4' };
+
+// The same shapes as in art/: [color, x, y, width, height, radius]
+const SHAPES = {
+  16: [['accent', 1, 1, 14, 14, 3], ['background', 2, 5, 12, 9, 2], ['green', 4, 7, 8, 2, 1], ['red', 4, 10, 5, 2, 1]],
+  32: [['accent', 2, 3, 28, 26, 5], ['background', 4, 10, 24, 17, 3], ['green', 7, 12, 18, 3, 1.5], ['red', 7, 17, 11, 3, 1.5], ['yellow', 7, 22, 15, 3, 1.5]],
+};
+
+function icon(colors) {
+  return Object.fromEntries([16, 32].map((size) => {
+    const x = new OffscreenCanvas(size, size).getContext('2d');
+    for (const [color, ...box] of SHAPES[size]) {
+      x.fillStyle = colors[color] || colors.accent;
+      x.beginPath();
+      x.roundRect(...box);
+      x.fill();
+    }
+    return [size, x.getImageData(0, 0, size, size)];
+  }));
+}
+
+let shown = '';
+function showIcon(toml) {
+  if (!toml || toml === shown) return;
+  const colors = themeColors(toml);
+  if (!colors) return; // half-written
+  colors.accent ||= colors.foreground;
+  shown = toml;
+  chrome.action.setIcon({ imageData: icon(colors) });
+}
+readPalette().then(showIcon);
