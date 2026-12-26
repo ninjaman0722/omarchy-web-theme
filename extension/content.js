@@ -277,6 +277,12 @@
   // Parent across shadow DOM boundaries.
   const up = (n) => n.parentElement || n.parentNode?.host || null;
 
+  // Those not inside another one of the set.
+  const outermost = (set) => [...set].filter((el) => {
+    for (let p = up(el); p; p = up(p)) if (set.has(p)) return false;
+    return true;
+  });
+
   function parentEff(el) {
     for (let p = up(el); p; p = up(p)) {
       const e = effBg.get(p);
@@ -365,8 +371,8 @@
   // images may be asked for once (captchas), and a redirect could lead to
   // another server.
   // Reading one from another server takes a new request that names this site,
-  // so that only happens if the user turned it on (crossIcons, toolbar
-  // button's menu). No request carries the page's address.
+  // so that only happens if the user turned it on (crossIcons, in the
+  // popup). No request carries the page's address.
   const ICON_MAX = 1024;           // pixels of the image file, per side
   const ICON_AREA = 512 * 1024;    // and in all
   const PAINT_MAX = 768;           // pixels per side of a repainted copy
@@ -467,9 +473,9 @@
     while (loading < LOADING && queue.length) if (queue.shift()()) loading++;
   }
 
-  // Copies in the previous theme's colors are never used again.
-  function dropPainted() {
-    for (const e of icons.values()) for (const x of [e, ...e.parts.values()]) {
+  // Forgets an image's repainted copies.
+  function dropPainted(e) {
+    for (const x of [e, ...e.parts.values()]) {
       for (const v of x?.painted.values() || []) iconBytes -= v?.url.length || 0;
       x?.painted.clear();
     }
@@ -1200,8 +1206,11 @@
   let hoverRules = null; // see hoverParts
   let hoverChecked = false;
   const forgetRules = () => { relatedRules = hoverRules = null; beatsUs = new WeakMap(); };
+  // Files are read once. Scripts add rules to the page's own <style>s, also
+  // inside a layer where it doesn't show in the count, so those are read again.
+  const relatedIn = new WeakMap(); // stylesheet file -> [rule count, its related rules, its hover rules]
   function readRelated() {
-    const out = new Set(), hover = new Map();
+    let out, hover;
     const visit = (rules) => {
       for (const r of rules) {
         if (r.selectorText && !r.selectorText.includes('&')) {
@@ -1219,9 +1228,22 @@
         if (r.cssRules?.length) visit(r.cssRules);
       }
     };
-    for (const s of sheetsOf(document)) try { visit(s.cssRules); } catch {} // another domain's
-    relatedRules = [...out];
-    hoverRules = [...hover.values()];
+    const related = new Set(), hovers = new Map();
+    for (const s of sheetsOf(document)) {
+      try {
+        const { length } = s.cssRules;
+        if (!s.href || relatedIn.get(s)?.[0] !== length) {
+          out = new Set(); hover = new Map();
+          visit(s.cssRules);
+          relatedIn.set(s, [length, out, hover]);
+        }
+      } catch { continue; } // another domain's
+      const [, a, b] = relatedIn.get(s);
+      for (const sel of a) related.add(sel);
+      for (const [sel, pair] of b) hovers.set(sel, pair);
+    }
+    relatedRules = [...related];
+    hoverRules = [...hovers.values()];
     hoverChecked = false;
   }
 
@@ -1293,10 +1315,11 @@
   function stateRoot(el) {
     // Small subtrees get redone whole (rules like .row:hover .title);
     // big containers redo themselves and what the site's rules recolor in them.
-    let count = 0;
+    let count = 1 + el.getElementsByTagName('*').length;
+    // Shadow content is redone too. Looking for it is slow, so only if it matters.
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
     for (let n = el; n && count <= HOVER_SUBTREE_MAX; n = walker.nextNode()) {
-      count += 1 + (shadowOf(n)?.querySelectorAll('*').length || 0); // shadow content is redone too
+      count += shadowOf(n)?.querySelectorAll('*').length || 0;
     }
     (count <= HOVER_SUBTREE_MAX ? stateTrees : stateSingles).add(el);
     if (count > HOVER_SUBTREE_MAX) for (const n of hoverParts(el)) stateTrees.add(n);
@@ -1305,10 +1328,7 @@
 
   function flushState() {
     stateFrame = 0;
-    const trees = [...stateTrees].filter((r) => {
-      for (let p = up(r); p; p = up(p)) if (stateTrees.has(p)) return false;
-      return true;
-    });
+    const trees = outermost(stateTrees);
     const singles = [...stateSingles];
     stateTrees = new Set();
     stateSingles = new Set();
@@ -1368,7 +1388,7 @@
 
   // Popovers open and close (:popover-open) without any attribute changing.
   // This event comes just before, so they're redone before they're drawn.
-  const onToggle = (e) => { 
+  const onToggle = (e) => {
     if (!e.target.popover) return;
     stateTrees.add(e.target); // whatever its size: it was never seen in this state
     stateFrame ||= requestAnimationFrame(flushState);
@@ -1574,12 +1594,7 @@
       lastFull = performance.now();
       return fullPass();
     }
-    // Drop roots already covered by an ancestor in the same batch.
-    const list = [...trees].filter((r) => {
-      for (let p = up(r); p; p = up(p)) if (trees.has(p)) return false;
-      return true;
-    });
-    processRoots(list, { singles: [...singles] });
+    processRoots(outermost(trees), { singles: [...singles] });
   }
 
   const onImageLoad = (e) => {
@@ -1587,7 +1602,7 @@
     // The same address can bring another picture (a new captcha): look again.
     const key = 'img ' + e.target.currentSrc, old = icons.get(key);
     if (old && !old.waiting) {
-      for (const v of old.painted.values()) iconBytes -= v?.url.length || 0;
+      dropPainted(old);
       icons.delete(key);
     }
     schedule(e.target, 'single');
@@ -1740,6 +1755,14 @@
   // ---------- startup ----------
 
   let lastToml = '';
+  function switchTheme(toml) {
+    const next = toml !== lastToml && buildPalette(toml);
+    if (!next) return;
+    lastToml = toml;
+    P = next;
+    icons.forEach(dropPainted); // never used again
+    fullPass();
+  }
 
   // In an iframe, follow the on/off setting of the site in the address bar.
   function topHost() {
@@ -1812,13 +1835,7 @@
           off = !r.enabled;
           if (!off) fullPass();
         }
-        if (off || r.toml === lastToml) return;
-        const next = buildPalette(r.toml);
-        if (!next) return;
-        lastToml = r.toml;
-        P = next;
-        dropPainted();
-        fullPass();
+        if (!off) switchTheme(r.toml);
       });
     };
     document.addEventListener('visibilitychange', refresh);
@@ -1851,8 +1868,6 @@
     if (chrome.runtime.lastError) return;
     if (!started) return begin(reply);
     if (!P) return reply?.enabled ? init(reply) : undefined;
-    if (!reply?.enabled || reply.toml === lastToml) return;
-    const next = buildPalette(reply.toml);
-    if (next) { lastToml = reply.toml; P = next; dropPainted(); fullPass(); }
+    if (reply?.enabled) switchTheme(reply.toml);
   });
 })();

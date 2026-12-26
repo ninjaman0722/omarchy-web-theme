@@ -642,6 +642,13 @@ await t('icons that share a file are repainted one by one', 'sheet', async () =>
   return [v.slice(0, 4).every((c) => near(c, '216,222,233')) && near(v[4], '220,40,40') && near(v[5], '0,102,153') && near(v[6], '153,0,0') && n(bg) >= 3, `${v.join(' ')} | on dark ${b} over ${bg}`];
 });
 await t('a shared icon file the page moves keeps showing', 'sheet', async () => { await sleep(600); await ev(`a.style.backgroundPosition='0 -40px'`); await sleep(300); const v = await painted('#a', 8, 4); return [near(v, '220,40,40'), v]; });
+await t('hover rules added inside a layer or media block are found', 'bighover', async () => {
+  await ev(`(()=>{const s=document.createElement('style');s.id='late';s.textContent='@media all{.zz{color:red}}';document.head.append(s)})()`); await sleep(1200);
+  await move(...await mid('#over')); await move(1100, 850);
+  await ev(`(()=>{late.sheet.cssRules[0].insertRule('#big:hover #over{background:#fffbe6}');document.head.append(document.createElement('style'))})()`); await sleep(1200);
+  const a = await cs('#over', 'backgroundColor'); await move(...await mid('#t')); const b = await cs('#over', 'backgroundColor');
+  return [a !== b && ctr(b, FG) >= 4.5, `${a} -> ${b}`];
+});
 await t('hovering a big container recolors what is inside', 'bighover', async () => {
   const all = async () => [await cs('#t', 'color'), await cs('#tb', 'color'), await cs('#n', 'backgroundColor'), await cs('#o', 'color')];
   const x = await all(); await move(...await mid('#over')); const y = await all(); await move(1100, 890); await ev(`document.body.style.paddingTop='1px'`);
