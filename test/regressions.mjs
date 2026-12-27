@@ -175,6 +175,7 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   fatfiles: `<body style="${L}">${Array.from({ length: 150 }, (_, i) => `<i style='display:inline-block;width:20px;height:20px;background:url("/fat${i}.svg") no-repeat'></i>`).join('')}`,
   diff: `<style>.k{color:#ff7b72}</style><body style="background:#0d1117;color:#f0f6fc"><p id=del style="background:rgba(248,81,73,.1)">- <b id=w style="background:rgba(248,81,73,.4)">old</b> <i class=k id=k>if</i></p><p id=deln style="background:rgba(248,81,73,.3)">21</p><p id=add style="background:rgba(46,160,67,.15)">+ new</p><p id=addn style="background:rgba(63,185,80,.3)">22</p><p id=thumb style="background:rgba(60,90,200,.3)">thumbnail</p>`,
   difflight: `<body style="${L}"><p id=del style="background:#ffebe9">- old</p><p id=deln style="background:#ffcecb">21</p><p id=add style="background:#dafbe1">+ new</p><p id=addn style="background:#aceebb">22</p><p id=thumb style="background:#ddf4ff">note</p>`,
+  grows: `<style>#g b::before{content:"x";background:linear-gradient(var(--a),#eee,#ccc)}.h{display:none;width:20px;height:20px;background:url("/late.svg") no-repeat}</style><body style="${L}"><i id=s style='display:block;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700"><path fill="#111" d="M0 0h300v600h-300z"/><path fill="#d02020" d="M320 0h250v600h-250z"/></svg>')}") no-repeat'></i><svg id=v width=20 height=20><path id=pp fill="#fff" d="M0 0h9v9z"/></svg><div id=g>${'<b style="--a:0deg">x</b>'.repeat(300)}</div><div id=hid></div>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0, endless = 0; // MB sent
@@ -727,6 +728,25 @@ await t('a form field named parentElement does not hang the page', 'text', async
   return [v !== 'rgb(246, 248, 250)', v];
 });
 
+await t('nothing kept for a page grows without a limit', 'grows', async () => {
+  await sleep(500);
+  // Watches the extension's own lists, in the world its script runs in.
+  const events = []; page.ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.method === 'Runtime.executionContextCreated') events.push(m.params.context); });
+  await send('Runtime.enable'); await sleep(200); await send('Runtime.disable');
+  const world = events.findLast((c) => c.name === 'Omarchy Web Theme');
+  const inWorld = async (expression) => (await send('Runtime.evaluate', { expression, contextId: world.id, returnByValue: true })).result.result?.value;
+  await inWorld(`(()=>{const m=globalThis.__m={maps:new Set(),lists:new Set()};for(const C of [Map,WeakMap]){const set=C.prototype.set;C.prototype.set=function(k,v){if(C===Map)m.maps.add(this);if(Array.isArray(v)&&typeof v[0]==='function')m.lists.add(v);return set.call(this,k,v)}}const push=Array.prototype.push;Array.prototype.push=function(...a){if(a[0] instanceof WeakRef)m.lists.add(this);return push.apply(this,a)}})()`);
+  await ev(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));for(let k=0;k<24;k++){
+    [...g.children].forEach((b,i)=>b.style.setProperty('--a',(k*300+i)/50+'deg'));
+    [...g.children].forEach((b,i)=>{b.style.color='rgb('+(k*8)+','+(i%256)+','+(i>>8)+')'});
+    pp.setAttribute('fill',k%2?'#fff':'#fefefe');
+    hid.innerHTML='<i class=h></i>'.repeat(150);await wait(110)}
+    for(let k=0;k<260;k++){s.style.backgroundPosition='-'+(k%26)*10+'px -'+Math.floor(k/26)*30+'px';await wait(36)}})()`);
+  await sleep(700);
+  const [maps, lists, parts] = await inWorld(`[Math.max(...[...__m.maps].map((x)=>x.size)),Math.max(0,...[...__m.lists].map((x)=>x.length)),Math.max(0,...[...__m.maps].filter((x)=>/^\\d+,\\d+,\\d+,\\d+$/.test([...x.keys()][0])).map((x)=>x.size))]`);
+  const pending = await inWorld(`Math.max(0,...[...__m.lists].filter((x)=>typeof x[0]==='function').map((x)=>x.length))`);
+  return [maps <= 5000 && lists <= 2000 && parts > 50 && parts <= 200 && pending <= 2, `largest map ${maps}, list ${lists}, icon parts ${parts}, waiting SVG colors ${pending}`];
+});
 for (const page of ['diff', 'difflight']) await t(`${page}: removed lines are reddish, added ones greenish, readable`, page, async () => {
   const over = (s, u) => { const [r, g, b, a = 1] = s.match(/[\d.]+/g).map(Number); return [r, g, b].map((v, i) => Math.round(v * a + u[i] * (1 - a))); };
   const bg = [46, 52, 64], v = {}; for (const id of ['del', 'deln', 'add', 'addn', 'thumb']) v[id] = over(await cs('#' + id, 'backgroundColor'), bg);

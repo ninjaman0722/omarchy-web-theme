@@ -37,6 +37,7 @@
       c = { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
     }
     if (c.a === 0) c = null;
+    if (parseCache.size >= 5000) parseCache.clear(); // a page can animate through any number
     parseCache.set(str, c);
     return c;
   }
@@ -398,6 +399,7 @@
   const ICON_AREA = 512 * 1024;    // and in all
   const PAINT_MAX = 768;           // pixels per side of a repainted copy
   const ICONS = 300;               // images looked at per page
+  const PARTS = 200;               // icons looked at in one shared file
   const LOADING = 6;               // at the same time
   const ICON_BYTES = 32 * 1024 ** 2; // kept: images and repainted copies, as files and decoded
   const FILE_MAX = 256 * 1024;     // bytes, of an image file
@@ -595,6 +597,7 @@
   function cutOut(e, part) {
     const key = part.join();
     if (!e.parts.has(key)) {
+      if (e.parts.size >= PARTS) return null;
       const p = { part, img: e.img, svg: e.svg, painted: new Map() };
       judge(p, e.img, part);
       e.parts.set(key, p.ink ? p : null);
@@ -659,6 +662,7 @@
   function redoOnResize(el) {
     if (resizeSeen.has(el)) return;
     resizeSeen.add(el);
+    if (resizeRefs.length >= 2000) for (const ref of resizeRefs.splice(0, 1000)) resizeSeen.delete(ref.deref()); // the oldest
     resizeRefs.push(new WeakRef(el));
   }
   let resizeTimer = 0;
@@ -743,7 +747,7 @@
   // backing or a cut-out (the white triangle on a red play button): they take
   // the new page color. On their own (a white heart on a photo) they're the icon.
   const solidShape = new WeakMap(); // svg or symbol -> its first solid shape and that one's colors
-  const undecided = new WeakMap();  // svg -> page-colored writes seen before a solid shape
+  const undecided = new Map();      // svg -> page-colored writes seen before a solid shape, in this pass
 
   function covers(a, b) {
     const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
@@ -813,7 +817,8 @@
           if (pageColored) {
             const asPage = () => { write[1] = css(parent.mapped, c.a); };
             if (solid?.el.isConnected) asPage();
-            else undecided.set(svg, [...(undecided.get(svg) || []), asPage]);
+            else if (undecided.has(svg)) undecided.get(svg).push(asPage);
+            else undecided.set(svg, [asPage]);
           } else {
             if (first) solidShape.set(svg, { el, orig: flat, mapped: color });
             undecided.get(svg)?.forEach((asPage) => asPage());
@@ -956,6 +961,9 @@
   // our layer first takes a <style> in the page, and that makes React 18
   // rebuild the page and code using styleSheets[0] hit our sheet.
   const RULE_CAP = 500;
+  // Some elements can only have rules. When too many have piled up, a full pass
+  // drops the unused ones; a page that really uses that many gets more room.
+  let ruleMax = 2000;
   const rules = new Map();   // id -> rule texts
   const ruleIds = new Map(); // rule body -> id
   const pauseRules = new Map(); // transition list -> id, see pauseTransitions
@@ -1044,6 +1052,7 @@
       const texts = parts.map(([ps, d]) => `[data-owt="${id}"]:not(#_#_#_)${ps} { ${d} }`);
       rules.set(id, texts);
       texts.forEach(addRule);
+      if (ruleIds.size > ruleMax) schedule(null, 'full');
     }
     el.setAttribute('data-owt', id);
     return true;
@@ -1172,6 +1181,7 @@
     for (const [el, list] of paused) {
       let id = pauseRules.get(list);
       if (!id) {
+        if (pauseRules.size >= RULE_CAP) continue;
         id = String(pauseRules.size + 1);
         pauseRules.set(list, id);
         addRule(PAUSE(id, list));
@@ -1215,7 +1225,9 @@
     }
     const out = [];
     stateMode = still;
+    undecided.clear(); // what's left of the last pass has been written
     for (const el of els) plan(el, out);
+    undecided.clear();
     stateMode = false;
     const modes = out.map(([el]) => styleMode(el));
     for (const [i, [el, writes, pseudo]] of out.entries()) {
@@ -1230,6 +1242,7 @@
       applied.set(el, saved);
     }
     flushRules();
+    if (full) ruleMax = Math.max(2000, ruleIds.size * 2);
     // Hovering doesn't change an editor's text, so don't rescan it for that.
     if (editors.size && editorsDirty && !still) paintEditors();
     if (!still) editorsDirty = false;
