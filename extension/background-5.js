@@ -42,6 +42,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // new copy in an open page can't tell our colors on an editor from the site's.
 chrome.runtime.onUpdateAvailable.addListener(() => {});
 
+// A page the browser starts with (a link from another program, a web app) can be
+// there before we are, and then has no script of ours. So once per start, add it
+// to the open pages; where it already is, it does nothing. (onStartup isn't sent
+// to extensions loaded from a flags file.)
+if (chrome.scripting) chrome.storage.session.get('started').then(async ({ started }) => {
+  if (started) return;
+  await chrome.storage.session.set({ started: true });
+  const { js } = chrome.runtime.getManifest().content_scripts[0];
+  for (const { id } of await chrome.tabs.query({})) {
+    chrome.scripting.executeScript({ target: { tabId: id, allFrames: true }, files: js, injectImmediately: true }).catch(() => {}); // not a website
+  }
+});
+
 const ON = 'Web Theme for Omarchy', OFF = `${ON} (off for this site)`;
 
 // --- the icon: a browser window with lines of text, in the theme's colors ---

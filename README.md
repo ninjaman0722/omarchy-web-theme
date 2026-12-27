@@ -15,7 +15,7 @@ It has two parts:
 omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
 ```
 
-Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave, Brave Origin, Vivaldi and Helium**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
+Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium (ungoogled-chromium too), Brave, Brave Origin, Vivaldi and Helium**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
 Pages you can see follow a theme switch right away, usually in under half a second (about a second in Firefox and Zen). Other tabs follow when you open them.
 
@@ -42,7 +42,7 @@ Chrome ignores that line, so there you load the extension by hand, once. If Chro
 3. Click **Load unpacked**, press `Ctrl+L`, paste the path and press Enter. Without the notification, type `~/.local/share/omarchy-web-theme/extension`.
 4. Click **Choose**. The folder may be shown as empty, because only folders are listed; that's fine.
 
-The same steps should work in other Chromium-based browsers (not tested), or if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
+The same steps work in **Opera** (its page is `opera://extensions`), and should in other up-to-date Chromium-based browsers. Use them too if the plugin found something unexpected in your flags file and left it alone (the shell's log says so).
 
 ## Use
 
@@ -83,7 +83,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 
 ## Permissions and privacy
 
-- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, the icons setting, and a copy of the last palette so pages are themed sooner) and `activeTab` (so the button's popup can tell which site you're on).
+- The extension runs on every page (it has to, to recolor it) and asks for `storage` (the list of sites you turned it off for, the icons setting, and a copy of the last palette so pages are themed sooner) and `activeTab` (so the button's popup can tell which site you're on). In Chromium-based browsers it also asks for `scripting` and access to all sites, for one thing: a page the browser starts with, such as a web app or a link from another program, can open before the extension is ready, and this lets it theme that page after all.
 - It collects nothing. The palette is read from a file in its own folder.
 - In Firefox and Zen it also asks for `nativeMessaging`, to get the palette from `firefox-host.sh`. While a page is visible, the browser starts that script about once a second. It prints your current theme's `colors.toml`, reads nothing else, and takes no instructions from the add-on.
 - Small icons and logos from the site itself are read so they can be repainted. Images on the page are read as they're shown, including ones another server explicitly shares with the site, and CSS backgrounds are taken from the browser's cache, so nothing is requested for this. A background the browser didn't keep, or that came through a redirect, keeps its colors.
@@ -147,6 +147,7 @@ The tests load a copy of the extension in headless Chromium with a fixed Nord pa
 ```bash
 node test/smoke.mjs        # pages get repainted, and a palette swap is picked up
 node test/regressions.mjs  # one check per bug fixed so far; all should PASS
+node test/start.mjs        # the page a browser starts with is themed too
 sh test/sync.sh            # the installer only ever touches its own files
 sh test/flags.sh           # the flags files and Firefox's: only our entry is added, and taken out again
 node test/flash.mjs        # how long a page shows its own colors while loading
