@@ -336,6 +336,7 @@
   }
 
   function mapSurface(flat, parent, neutral = false) {
+    if (same(flat, parent.orig)) return parent.mapped; // not meant to be seen
     const mapped = mapBg(flat, neutral);
     // Visibly different from what's behind it but landed on the same color:
     // step up so the chip/card doesn't vanish into its parent.
@@ -682,6 +683,15 @@
   const size = (cs) => [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0];
   const MASKED = (cs) => /url\(/.test(cs.maskImage) && smallBox(...size(cs));
 
+  // A small window onto a huge picture with all of a site's icons (Google Docs):
+  // the element is as big as the picture, and its parent cuts off the rest.
+  const smallWindow = (el, cs) => [cs, up(el) && getComputedStyle(up(el))].some((c) => {
+    const [w, h] = c ? size(c) : [0, 0];
+    return w > 0 && h > 0 && w <= 28 && h <= 28 && /hidden|clip/.test(c.overflow);
+  });
+  // Dark on light becomes light on dark, or the other way around.
+  const flips = (bg) => !bg.image && (lstar(bg.orig) > 50) !== (lstar(bg.mapped) > 50);
+
   // Some browsers repeat a value for each layer of a background.
   const oneValue = (v) => { const all = v.split(', '); return all.every((x) => x === all[0]) ? all[0] : v; };
 
@@ -838,7 +848,7 @@
       const other = parse(getComputedStyle(el === document.body ? document.documentElement : document.body || el).backgroundColor);
       if (bg || (el !== document.body && !other && !seeThrough)) writes.push(['background-color', css(P.bg, 1)]);
       eff = { orig: base, mapped: P.bg };
-    } else if (bg && MASKED(cs)) {
+    } else if (bg && (MASKED(cs) || (cs.maskImage.includes('url(') && smallWindow(el, cs)))) {
       // An icon cut out of its background color.
       writes.push(['background-color', css(mapFg(bg, parent.orig, parent.mapped), bg.a)]);
     } else if (bg) {
@@ -902,6 +912,10 @@
         if (picture(pc).includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
         else { const icon = planIcon(pc, el, peff); if (icon) w.push(icon); }
       }
+      // Such a picture is too big to repaint, so the icon is flipped as it is.
+      // On the element: in Google Docs, a filter on ::before isn't drawn.
+      if (pc.content.startsWith('url(') && cs.filter === 'none' && pc.filter === 'none' && flips(peff)
+        && !el.firstElementChild && !el.textContent.trim() && smallWindow(el, cs)) writes.push(['filter', 'invert(1) hue-rotate(180deg)']);
       // Inherited pseudo text only needs its own color on its own background.
       const pcColor = pc.color;
       const pColor = pcColor === csColor ? siteColor : pcColor;
@@ -969,12 +983,13 @@
   const pauseRules = new Map(); // transition list -> id, see pauseTransitions
   let sheet = null;          // adopted by the document and every shadow root
   let highlightSheet = null; // see paintEditors
+  const editorRoots = new WeakSet([document]); // that need it
   let sheetDirty = false;
   let nextId = 0;
 
   function adopt(root) {
     if (!sheet) { sheet = new CSSStyleSheet(); setRules([]); }
-    for (const s of [sheet, root === document && highlightSheet]) {
+    for (const s of [sheet, editorRoots.has(root) && highlightSheet]) {
       if (s && !root.adoptedStyleSheets.includes(s)) root.adoptedStyleSheets.push(s);
     }
   }
@@ -1113,9 +1128,9 @@
     highlightNames.forEach((n) => CSS.highlights.delete(n));
     highlightNames = [];
     const groups = new Map(); // css -> ranges
+    const roots = new Set([document]);
     for (const ed of editors) {
       if (!ed.isConnected || !ed.isContentEditable) { editors.delete(ed); continue; }
-      if (ed.getRootNode() !== document) continue;
       const own = getComputedStyle(ed).color, eff = effBg.get(ed) || parentEff(ed);
       const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
       const memo = new Map();
@@ -1141,6 +1156,7 @@
         range.selectNode(n);
         if (!groups.has(rule)) groups.set(rule, []);
         groups.get(rule).push(range);
+        roots.add(ed.getRootNode());
       }
     }
     if (!groups.size && !highlightSheet) return;
@@ -1153,7 +1169,7 @@
     }
     highlightSheet ||= new CSSStyleSheet();
     highlightSheet.replaceSync(`@media screen { ${text} }`); // print in the site's colors
-    adopt(document);
+    for (const root of roots) { editorRoots.add(root); adopt(root); }
   }
 
   // Stops color transitions while colors are taken off and put back. The

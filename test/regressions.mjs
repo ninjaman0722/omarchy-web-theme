@@ -177,6 +177,9 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   difflight: `<body style="${L}"><p id=del style="background:#ffebe9">- old</p><p id=deln style="background:#ffcecb">21</p><p id=add style="background:#dafbe1">+ new</p><p id=addn style="background:#aceebb">22</p><p id=thumb style="background:#ddf4ff">note</p>`,
   grows: `<style>#g b::before{content:"x";background:linear-gradient(var(--a),#eee,#ccc)}.h{display:none;width:20px;height:20px;background:url("/late.svg") no-repeat}</style><body style="${L}"><i id=s style='display:block;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700"><path fill="#111" d="M0 0h300v600h-300z"/><path fill="#d02020" d="M320 0h250v600h-250z"/></svg>')}") no-repeat'></i><svg id=v width=20 height=20><path id=pp fill="#fff" d="M0 0h9v9z"/></svg><div id=g>${'<b style="--a:0deg">x</b>'.repeat(300)}</div><div id=hid></div>`,
   inview: `<body style="${L}"><p>text</p><iframe id=fr srcdoc="<body style='background:#fff;color:#111'>frame</body>"></iframe></body>`,
+  window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
+  samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
+  shadowed: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<div id=e contenteditable style="font:bold 40px monospace;background:#fff;color:#000"><span style="color:#085">\u2588\u2588\u2588</span><span style="color:#219">\u2588\u2588\u2588</span></div>'</script>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0, endless = 0; // MB sent
@@ -761,6 +764,19 @@ await t('a visible page and its frames follow a theme switch without being focus
   const back = await look(), a = after.split(' | '), b = before.split(' | ');
   return [focused === 0 && a[0] !== b[0] && a[1] !== b[1] && back === before, `${before} -> ${after} -> ${back}`];
 });
+await t('an icon seen through a small window on a huge picture is readable', 'window', async () => {
+  const o = {}; for (const id of ['wg', 'wr', 'wm']) { const [x, y] = await mid('#' + id); o[id] = [...await colorsIn(x - 2, y - 2, 4, 4)][0]; }
+  const bg = 'rgb(46, 52, 64)', c = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, ctr(`rgb(${v})`, bg)])), [r, g] = o.wr.split(',').map(Number);
+  return [c.wg >= 4 && c.wm >= 4 && c.wr >= 2 && r > g + 40, JSON.stringify({ o, c })];
+});
+await t("a button in its bar's color stays invisible, a darker one does not", 'samegrey', async () => { const [a, b, c] = [await cs('#bar', 'backgroundColor'), await cs('#sb', 'backgroundColor'), await cs('#sh', 'backgroundColor')]; return [a === b && a !== c, [a, b, c].join(' / ')]; });
+await t('colored code in an editor inside a web component is readable, and untouched', 'shadowed', async () => {
+  await sleep(500);
+  const r = JSON.parse(await ev(`JSON.stringify([...h.shadowRoot.querySelectorAll('span')].map((s) => { const b = s.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }))`));
+  const o = []; for (const [x, y] of r) o.push([...await colorsIn(x - 2, y - 2, 4, 4)][0]);
+  const html = await ev(`h.shadowRoot.querySelector('#e').innerHTML`);
+  return [o.every((v) => ctr(`rgb(${v})`, 'rgb(46, 52, 64)') >= 3) && o[0] !== o[1] && !html.includes('owt'), o.join(' / ')];
+});
 for (const page of ['diff', 'difflight']) await t(`${page}: removed lines are reddish, added ones greenish, readable`, page, async () => {
   const over = (s, u) => { const [r, g, b, a = 1] = s.match(/[\d.]+/g).map(Number); return [r, g, b].map((v, i) => Math.round(v * a + u[i] * (1 - a))); };
   const bg = [46, 52, 64], v = {}; for (const id of ['del', 'deln', 'add', 'addn', 'thumb']) v[id] = over(await cs('#' + id, 'backgroundColor'), bg);
@@ -832,6 +848,11 @@ await t('toolbar icon loses its grey when the site is turned on elsewhere', 'tex
   await worker(`chrome.storage.local.set({disabled:['${host}']})`); await go('text'); const a = await title();
   await worker(`chrome.storage.local.set({disabled:[]})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); const b = await title();
   return [/off for this site/.test(a) && b === 'Omarchy Web Theme', `${a} -> ${b}`];
+});
+await t('popup: shows its version, on the title\'s line', 'text', async () => {
+  await popup('https://site.example/'); const want = 'v' + JSON.parse(readFileSync(join(ext, 'manifest.json'))).version;
+  const [text, right, off] = JSON.parse(await ev(`(() => { const v = $('version').getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(); return JSON.stringify([$('version').textContent, Math.abs(v.right - h.right), Math.abs((v.top + v.bottom) - (h.top + h.bottom)) / 2]); })()`));
+  return [text === want && right < 1 && off < 3, `${text} ${right} ${off}`];
 });
 await t('popup: nothing to switch on browser pages', 'text', async () => { const v = []; for (const u of ['chrome://extensions/', 'file:///a.html', undefined]) { await popup(u); v.push(await ev(`$('site').disabled && !$('site').checked`)); } return [v.every((x) => x === true), v.join()]; });
 await t('toolbar icon is drawn in the theme\'s colors', 'text', async () => { const v = await worker(`(()=>{const i=icon({accent:'#ff0000',background:'#00ff00'});return [16,32].map(s=>i[s].width+':'+[...i[s].data.slice((s*(s/8|0)+s/2)*4,(s*(s/8|0)+s/2)*4+3)]).join(' ')+' '+(shown.length>0)})()`); return [near(v, '16:255,0,0 32:255,0,0') && v.endsWith('true'), v]; });

@@ -32,6 +32,7 @@ async function theme() {
 }
 
 async function start() {
+  $('version').textContent = `v${chrome.runtime.getManifest().version}`;
   // The address is only there for the tab the button was clicked on (activeTab).
   const [[tab], { disabled = [], crossIcons }, themed] = await Promise.all([
     chrome.tabs.query({ active: true, currentWindow: true }), store.get(['disabled', 'crossIcons']), theme().catch(() => null)]);

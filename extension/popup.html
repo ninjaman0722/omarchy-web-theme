@@ -7,6 +7,7 @@
   * { box-sizing: border-box }
   body { width: 300px; margin: 0; padding: 14px; background: var(--background); color: var(--foreground); font: 13px/1.4 system-ui, sans-serif }
   header { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; font-size: 14px; font-weight: 600 }
+  #version { margin-left: auto; color: var(--dim); font-size: 12px; font-weight: 400 }
   label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 11px 12px; background: var(--raised); border-radius: 8px; cursor: pointer }
   label + label { margin-top: 8px }
   label:has(:disabled) { cursor: default }
@@ -32,6 +33,7 @@
     <rect x="7" y="22" width="15" height="3" rx="1.5" fill="var(--yellow)"/>
   </svg>
   Omarchy Web Theme
+  <span id="version"></span>
 </header>
 <label>
   <span class="name" id="host">This page</span>
