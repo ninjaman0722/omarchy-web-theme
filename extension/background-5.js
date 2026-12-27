@@ -13,7 +13,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // the tab's frames ask for the new one.
   if (msg?.type === 'owt-check') {
     readPalette().then((toml) => {
-      if (toml && toml !== msg.toml) return chrome.tabs.sendMessage(sender.tab.id, { type: 'owt-refresh' });
+      if (toml !== msg.toml && themeColors(toml)) return chrome.tabs.sendMessage(sender.tab.id, { type: 'owt-refresh' });
     }).catch(() => {}); // closed by now
     return;
   }

@@ -23,7 +23,7 @@ Themes you made or installed yourself work too, including older ones that name t
 
 ### Firefox and Zen: one add-on
 
-Install the plugin as above, then get [Web Theme for Omarchy](https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/) from Mozilla's store, once in each of the two you use. If one of them is your default browser, a notification opens that page for you. There's nothing to restart. The add-on needs Firefox 153 or newer, and does nothing without the plugin.
+Install the plugin as above, then get [Web Theme for Omarchy](https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/) from Mozilla's store, once in each of the two you use. If one of them is your default browser, a notification opens that page for you. There's nothing to restart. The add-on needs Firefox 153 or newer, and gets your theme from the plugin. If you turn off or remove the plugin, it keeps the last theme it got until you turn off or remove the add-on too.
 
 Private windows are left alone unless you allow the add-on there: `about:addons`, **Web Theme for Omarchy**, **Run in Private Windows**.
 

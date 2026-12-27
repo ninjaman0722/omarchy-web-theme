@@ -13,6 +13,9 @@
   // Firefox runs a new copy in open tabs after an update. It can't see that mark,
   // but it has to drop the old copy's rules.
   const old = document.adoptedStyleSheets.filter((s) => s.cssRules[0]?.name === 'owt');
+  // In Chromium the old copy keeps working until the tab is reloaded, and two would
+  // undo each other's colors forever.
+  if (old.length && chrome.dom) return;
   if (old.length) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !old.includes(s));
 
   // ---------- color math ----------
@@ -287,7 +290,7 @@
   const held = new Set();
   function hold(el) {
     const own = rules.get(el.getAttribute('data-owt'))?.find((r) => r.includes('#_) {'));
-    if (!own || applied.has(el) || el instanceof SVGElement || el.getElementsByTagName('*').length <= HOVER_SUBTREE_MAX) return clear(el);
+    if (!own?.includes(' color: ') || !siteVals.get(el)?.color || applied.has(el) || el instanceof SVGElement || el.getElementsByTagName('*').length <= HOVER_SUBTREE_MAX) return clear(el);
     held.add(el);
     writeRules(el, [...own.matchAll(/ ((?:caret-|scrollbar-)?color): (.*?) !important;/g)].map((m) => [m[1], m[2]]), []);
   }
@@ -1847,6 +1850,8 @@
     // A page or component that replaces its stylesheet list drops ours, without
     // any event. A component's new sheets can bring new colors too.
     setInterval(() => {
+      // Also in a hidden tab, or everything the page has thrown away since is kept.
+      for (const el of undefinedYet) if (!el.isConnected) undefinedYet.delete(el);
       if (off || document.hidden) return;
       adopt(document);
       for (const el of undefinedYet) {

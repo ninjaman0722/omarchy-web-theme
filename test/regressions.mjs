@@ -176,6 +176,8 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   a5bighover: `<style>#big:hover{background:#fff3cd} #big:hover .t{color:#cf222e}</style><body style="${L}"><div id=big style="color:#555">${'<span>x</span> '.repeat(450)}<b class=t id=t>t</b><i id=n>n</i></div><p id=away style="margin-top:300px">away</p>`,
   a5swapped: `<body style="${L}"><div id=h></div><script>window.r=h.attachShadow({mode:'open'});r.innerHTML='<div id=big>'+'<span>x</span> '.repeat(450)+'<b class=t>t</b></div>';window.put=(c)=>{const s=new CSSStyleSheet();s.replaceSync(c);r.adoptedStyleSheets=[s]};put('#big{color:#111}')</script>`,
   a5nestlayer: `<style>@layer base{.only{&:hover{color:#cf222e !important}}}</style><body style="${L}"><p id=plain style="color:#555">plain</p>`,
+  a5clone: `<style>p{transition:color .2s}html.k{--z:1}</style><body style="${L}"><div id=big style="background:#f6f8fa"><input id=i>${'<span>x </span>'.repeat(450)}</div><p>other text</p>`,
+  a5clear: `<body style="${L}"><div id=big style="background:#fff;color:transparent;padding:20px">${'<span style="color:#111">x </span>'.repeat(450)}</div>`,
   windowdrag: `<style>.w{display:inline-block;width:20px;height:20px;overflow:hidden;position:relative}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}.w i::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}</style><body style="${L}"><div id=src style="padding:20px">before some words here <span class=w><i id=ic></i></span> after</div><div id=ed contenteditable style="min-height:80px;border:1px solid">drop here</div>`,
   window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
   samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
@@ -891,15 +893,48 @@ await t('hover rules in a replaced shadow stylesheet count', 'a5swapped', async 
 });
 await t('nested rules in a layer leave other elements alone', 'a5nestlayer', async () => { await move(...await mid('#plain')); const v = await ev(`plain.getAttribute('style')`); return [v === 'color:#555', v]; });
 
+await t('a big section replaced by its copy, and focused, keeps the page themed', 'a5clone', async () => {
+  const look = async () => `${await cs('body', 'backgroundColor')} ${await ev(`document.querySelectorAll('[data-owt]').length > 100`)}`, a = await look();
+  await send('Page.bringToFront'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await ev(`(() => { const c = big.cloneNode(true); big.replaceWith(c); c.querySelector('input').focus(); })()`); await sleep(400);
+  await ev(`document.documentElement.className = 'k'`); await sleep(1100); await ev(`document.documentElement.className = ''`); await sleep(1100); const b = await look();
+  await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  return [a === b && a.endsWith('true'), `${a} -> ${b}`];
+});
+await t('hovering a big section without a text color of its own', 'a5clear', async () => {
+  const look = () => cs('#big', 'backgroundColor'), a = await look(); await move(...await mid('#big')); const b = await look(); await move(1100, 850); const c = await look();
+  return [a === b && a === c, `${a} -> ${b} -> ${c}`];
+});
+await t('a theme file without a background is not asked for over and over', 'text', async () => {
+  writeFileSync(join(ext, 'colors.toml'), 'accent = "#88c0d0"\n'); await sleep(400);
+  const n = await worker(`new Promise((ok) => { let n = 0; const f = (m) => { if (m?.type === 'owt-init') n++; }; chrome.runtime.onMessage.addListener(f); setTimeout(() => { chrome.runtime.onMessage.removeListener(f); ok(n); }, 1500); })`);
+  nord(); return [n === 0 && await cs('body', 'backgroundColor') === 'rgb(46, 52, 64)', `${n} times`];
+});
+await t('a hidden tab lets go of what the page throws away', 'text', async () => {
+  const nodes = async () => { await send('HeapProfiler.collectGarbage'); return (await send('Memory.getDOMCounters')).result.nodes; }, a = await nodes();
+  const front = (await send('Target.createTarget', { url: 'about:blank' })).result.targetId; await sleep(500);
+  const hidden = await ev(`document.visibilityState`);
+  await ev(`(async () => { const d = document.body.appendChild(document.createElement('div')); for (let i = 0; i < 8; i++) { d.innerHTML = '<app-table>' + '<b>x</b>'.repeat(3000) + '</app-table>'; await new Promise((r) => setTimeout(r, 1100)); } d.remove(); })()`); await sleep(2500);
+  const b = await nodes(); await send('Target.closeTarget', { targetId: front }); await send('Page.bringToFront');
+  return [hidden === 'hidden' && b - a < 8000, `${hidden}, ${a} -> ${b} nodes`];
+});
+
 // Last, because it cuts the open tab off from the extension, as an update or turning it off does.
 await t('an open tab stays themed after the extension is reloaded', 'latecss', async () => {
   const was = await cs('body', 'backgroundColor');
-  await worker(`void setTimeout(()=>chrome.runtime.reload(),100)`);
-  await sleep(1500);
+  // As its button on the extensions page does.
+  const list = (await send('Target.createTarget', { url: 'chrome://extensions' })).result.targetId; await sleep(800);
+  const x = connect(`ws://127.0.0.1:${port}/devtools/page/${list}`);
+  const did = await x.ev(`(async () => { const e = (await chrome.developerPrivate.getExtensionsInfo({})).find((e) => /Web Theme/.test(e.name)); await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }); await chrome.developerPrivate.reload(e.id, { failQuietly: true }); return 'reloaded'; })()`);
+  await sleep(1500); x.ws.close(); await send('Target.closeTarget', { targetId: list });
+  // Another page wakes the worker, which then looks for pages it missed.
+  const other = (await send('Target.createTarget', { url: base + 'text' })).result.targetId; await sleep(1500);
+  await send('Target.closeTarget', { targetId: other }); await send('Page.bringToFront');
   await ev(`document.head.append(Object.assign(document.createElement('style'),{textContent:'.card{background:#fffbe6}'}));document.body.append(Object.assign(document.createElement('div'),{id:'nw',className:'card',textContent:'new'}))`);
   await sleep(1200);
   const v = [await cs('#lc', 'backgroundColor'), await cs('#nw', 'backgroundColor')];
-  return [was !== 'rgb(255, 255, 255)' && v.every((c) => c !== 'rgb(255, 251, 230)' && c !== 'rgba(0, 0, 0, 0)'), `page ${was}, ${v.join(' / ')}`];
+  const writes = await ev(`new Promise((ok) => { let n = 0; const o = new MutationObserver((r) => { n += r.length; }); o.observe(document, { subtree: true, attributes: true }); setTimeout(() => { o.disconnect(); ok(n); }, 2000); })`);
+  return [did === 'reloaded' && was !== 'rgb(255, 255, 255)' && v.every((c) => c !== 'rgb(255, 251, 230)' && c !== 'rgba(0, 0, 0, 0)') && writes < 20, `page ${was}, ${v.join(' / ')}, ${did}, ${writes} changes on an idle page`];
 });
 
 page.ws.close(); server.close();

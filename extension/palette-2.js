@@ -3,7 +3,7 @@
 
 // Older themes use other names. The same stand-ins, in the same order, as
 // Omarchy's own omarchy-theme-color.
-const OLD_NAMES = {
+var OLD_NAMES = { // var here and below: background-5.js can add this to a page that has it
   background: ['bg', 'color0'], dark_background: ['dark_bg'], lighter_background: ['lighter_bg'],
   foreground: ['fg', 'color7'], light_foreground: ['light_fg', 'color7'], dark_foreground: ['dark_fg', 'color8'],
   muted: ['color8'], selection: ['selection_background', 'color8'],
@@ -15,8 +15,8 @@ const OLD_NAMES = {
 // read: content.js treats an empty palette as "do nothing".
 // Firefox add-ons can't read a file outside their package, so there it comes from
 // firefox-host.sh. One answer serves everyone who asks within half a second.
-let asked = null;
-const readPalette = () => (chrome.runtime.sendNativeMessage && chrome.runtime.getBrowserInfo
+var asked = null;
+var readPalette = () => (chrome.runtime.sendNativeMessage && chrome.runtime.getBrowserInfo
   ? asked ||= chrome.runtime.sendNativeMessage('ninjaman0722.web_theme', 0).finally(() => setTimeout(() => { asked = null; }, 500))
   : fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))).catch(() => '');
 
