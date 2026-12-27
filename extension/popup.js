@@ -20,7 +20,7 @@ const light = (c) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => {
 const contrast = (a, b) => Math.max(light(a), light(b)) / Math.min(light(a), light(b));
 
 async function theme() {
-  const v = themeColors(await (await fetch('colors.toml', { cache: 'no-store' })).text().catch(() => ''));
+  const v = themeColors(await readPalette());
   return v && {
     ...v, accent: v.accent || v.foreground,
     // A few themes' second text color can't be read on their background.

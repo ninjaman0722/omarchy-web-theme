@@ -6,16 +6,7 @@
 // and the per-site on/off list to content scripts, and draws the toolbar icon.
 // The settings themselves are changed in popup.js.
 
-importScripts('palette-1.js');
-
-async function readPalette() {
-  try {
-    const res = await fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' });
-    return res.ok ? await res.text() : '';
-  } catch {
-    return ''; // content.js treats an empty palette as "do nothing"
-  }
-}
+importScripts('palette-2.js');
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // A visible page asks whether its palette is still current. If not, all of
@@ -34,19 +25,20 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (toml && toml !== stored.toml) chrome.storage.local.set({ toml });
     showIcon(toml);
     // A tab's own icon is reset on navigation, so the top frame asks again.
-    // Turned on again from another tab: only a tab that is grey gets its own
-    // icon, because that one no longer follows the theme.
+    // Turned on again from another tab: only a tab that was grey gets its own
+    // icon, and keeps getting it, because it no longer follows the global one.
+    // The space after its title marks it.
     if (sender.tab && sender.frameId === 0) try {
       const tabId = sender.tab.id, colors = enabled ? themeColors(toml) : GREY;
-      if (!colors || (enabled && await chrome.action.getTitle({ tabId }) !== OFF)) return;
+      if (!colors || (enabled && await chrome.action.getTitle({ tabId }) === ON)) return;
       await chrome.action.setIcon({ tabId, imageData: icon(colors) });
-      await chrome.action.setTitle({ tabId, title: enabled ? 'Omarchy Web Theme' : OFF });
+      await chrome.action.setTitle({ tabId, title: enabled ? ON + ' ' : OFF });
     } catch {} // closed by now
   })();
   return true; // async reply
 });
 
-const OFF = 'Omarchy Web Theme (off for this site)';
+const ON = 'Omarchy Web Theme', OFF = `${ON} (off for this site)`;
 
 // --- the icon: a browser window with lines of text, in the theme's colors ---
 const GREY = { accent: '#8c8c8c', background: '#3c3c3c', green: '#b4b4b4', red: '#b4b4b4', yellow: '#b4b4b4' };

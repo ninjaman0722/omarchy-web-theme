@@ -27,15 +27,15 @@
 set -u
 umask 022
 names='chromium brave brave-origin vivaldi helium edge' # the ones this was tested with
-about() { # name: sets the flags file, command and label
-  f=$conf/$1-flags.conf cmd=$1
+about() { # name: sets the flags file, command, label and desktop entry
+  f=$conf/$1-flags.conf cmd=$1 desktop=$1.desktop
   case $1 in
     chromium) label=Chromium ;;
-    brave) label=Brave ;;
+    brave) label=Brave desktop=brave-browser.desktop ;;
     brave-origin) label='Brave Origin' ;;
-    vivaldi) label=Vivaldi cmd=vivaldi-stable f=$conf/vivaldi-stable.conf ;;
+    vivaldi) label=Vivaldi cmd=vivaldi-stable f=$conf/vivaldi-stable.conf desktop=vivaldi-stable.desktop ;;
     helium) label=Helium cmd=helium-browser f=$conf/helium-browser-flags.conf ;;
-    edge) label='Microsoft Edge' cmd=microsoft-edge-stable f=$conf/microsoft-edge-stable-flags.conf ;;
+    edge) label='Microsoft Edge' cmd=microsoft-edge-stable f=$conf/microsoft-edge-stable-flags.conf desktop=microsoft-edge.desktop ;;
   esac
 }
 flag='--load-extension='
@@ -125,9 +125,11 @@ add() {
     [ -f "$record" ] && [ ! -L "$record" ] && private "$record" || die "$record isn't a private file"
   fi
   restart= only=
+  default=$(omarchy-cmd-default-browser 2>/dev/null)
   for n in $names; do
-    if noted "$n"; then continue; fi
     about "$n"
+    [ "$default" != "$desktop" ] || only=$label
+    if noted "$n"; then continue; fi
     if [ ! -e "$f" ]; then
       command -v "$cmd" >/dev/null && [ ! -L "$f" ] && private "$conf" || continue
       note "$n made"
@@ -139,24 +141,16 @@ add() {
     if [ $r -eq 0 ] && command -v "$cmd" >/dev/null; then restart="$restart${restart:+, }$label"; fi
   done
   # One card, about the browser that's used. Without a default we know, all.
-  default=$(omarchy-cmd-default-browser 2>/dev/null)
-  case $default in
-    google-chrome.desktop|microsoft-edge.desktop) restart= ;;
-    chromium.desktop) only=Chromium ;;
-    brave-browser.desktop) only=Brave ;;
-    brave-origin.desktop) only='Brave Origin' ;;
-    vivaldi-stable.desktop) only=Vivaldi ;;
-    helium.desktop) only=Helium ;;
-    *) default= ;;
-  esac
+  case $default in google-chrome.desktop|microsoft-edge.desktop) restart= ;; esac
   case ", $restart, " in *", ${only:-?}, "*) restart=$only ;; esac
   case $restart in *', '*) restart="${restart%, *} and ${restart##*, }" ;; esac
   [ -z "$restart" ] || notify "Web Theme is installed" "To see it, close all $restart windows, web apps too, then open the browser again."
-  case $default in
-    microsoft-edge.desktop) ! noted edge || offer edge microsoft-edge 'Microsoft Edge' 'Edge needs one switch turned on. Click to start.' ;;
-    ''|google-chrome.desktop) ! command -v google-chrome-stable >/dev/null ||
-      offer chrome google-chrome 'Google Chrome' 'Chrome needs a few steps by hand. Click to start.' ;;
-  esac
+  # Chrome: it's the default, or the default isn't one of the above.
+  if [ "$default" = microsoft-edge.desktop ]; then
+    ! noted edge || offer edge microsoft-edge 'Microsoft Edge' 'Edge needs one switch turned on. Click to start.'
+  elif [ -z "$only" ] && command -v google-chrome-stable >/dev/null; then
+    offer chrome google-chrome 'Google Chrome' 'Chrome needs a few steps by hand. Click to start.'
+  fi
   # Later starts: is it still not working there?
   about edge
   if noted edge && command -v "$cmd" >/dev/null && grep -Fq -e "$ext" -- "$f" 2>/dev/null &&
@@ -187,7 +181,7 @@ state() { # the browser's folder in ~/.config
 offer() { # mode, name in the record, browser, text
   if noted "$2"; then return; fi
   note "$2"
-  remind "$@"
+  [ "$(state "$2")" = on ] || remind "$@" # not if it already works there
 }
 remind() { # the same. Once a day at most, and three times in all
   if noted "$2 reminded $(date +%F)" || [ "$(grep -c "^$2 reminded " -- "$record")" -ge 3 ]; then return; fi

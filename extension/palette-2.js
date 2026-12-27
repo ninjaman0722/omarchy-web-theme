@@ -1,5 +1,5 @@
 // Reads a theme's colors.toml, for content.js, the toolbar icon and the popup.
-// Rename this file whenever it changes, like background-4.js: it runs there too.
+// Rename this file whenever it changes, like background-5.js: it runs there too.
 
 // Older themes use other names. The same stand-ins, in the same order, as
 // Omarchy's own omarchy-theme-color.
@@ -10,6 +10,11 @@ const OLD_NAMES = {
   red: ['color1'], green: ['color2'], yellow: ['color3'], blue: ['color4'], magenta: ['color5', 'purple'], cyan: ['color6'],
   accent: ['blue'],
 };
+
+// The theme file's text, for the toolbar icon and the popup. '' if it can't be
+// read: content.js treats an empty palette as "do nothing".
+const readPalette = () => fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' })
+  .then((r) => (r.ok ? r.text() : '')).catch(() => '');
 
 // { background: '#1a1b26', ... }, or null for an empty or half-written file.
 function themeColors(toml) {

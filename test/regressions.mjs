@@ -838,7 +838,16 @@ await t('toolbar icon loses its grey when the site is turned on elsewhere', 'tex
   const title = () => worker(`chrome.tabs.query({}).then((ts) => chrome.action.getTitle({ tabId: ts[0].id }))`), host = new URL(base).host;
   await worker(`chrome.storage.local.set({disabled:['${host}']})`); await go('text'); const a = await title();
   await worker(`chrome.storage.local.set({disabled:[]})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); const b = await title();
-  return [/off for this site/.test(a) && b === 'Omarchy Web Theme', `${a} -> ${b}`];
+  return [/off for this site/.test(a) && b.trim() === 'Omarchy Web Theme', `${a} -> ${b}`];
+});
+await t('and keeps following the theme after that', 'text', async () => {
+  const host = new URL(base).host, look = () => ev(`window.dispatchEvent(new Event('focus'))`).then(() => sleep(600));
+  await worker(`chrome.storage.local.set({disabled:['${host}']})`); await go('text');
+  await worker(`chrome.storage.local.set({disabled:[]})`); await look();
+  await worker(`(() => { globalThis.drawn = 0; const set = chrome.action.setIcon.bind(chrome.action); chrome.action.setIcon = (o) => { if (o.tabId) drawn++; return set(o); }; })()`);
+  const file = join(ext, 'colors.toml'); writeFileSync(file, readFileSync(file, 'utf8').replace(/^accent.*$/m, 'accent = "#ff00ff"')); await look();
+  const n = await worker('drawn'); nord(); await look();
+  return [n > 0, `${n} times redrawn`];
 });
 await t('popup: shows its version, on the title\'s line', 'text', async () => {
   await popup('https://site.example/'); const want = 'v' + JSON.parse(readFileSync(join(ext, 'manifest.json'))).version;

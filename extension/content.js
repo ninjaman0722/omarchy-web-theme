@@ -101,7 +101,7 @@
   // Returns null for an empty or half-written colors.toml, so a bad file
   // never paints the page grey-on-grey.
   function buildPalette(toml) {
-    const v = themeColors(toml); // palette-1.js
+    const v = themeColors(toml); // palette-2.js
     if (!v) return null;
     const pick = (...keys) => hex(v[keys.find((k) => v[k])] || v.foreground);
     const p = {

@@ -149,6 +149,7 @@ prefs google-chrome Default none "$on"; day 4; add; ok "Chrome: quiet if the use
 prefs google-chrome Default ours "$off"; cp "$C/google-chrome/Default/Preferences" "$H/before"; add
 ok "Chrome's Developer mode was turned off: a reminder about that" 'cards 3 && tail -n 1 "$NOTES" | grep -Fq "sh $script chrome-switch $E"'
 ok "the browser's settings are only read" 'cmp -s "$H/before" "$C/google-chrome/Default/Preferences"'
+for b in google-chrome microsoft-edge; do fresh; day 1; isdefault $b.desktop; prefs $b Default ours "$on"; add; ok "$b already works when the plugin is turned on: no card" 'cards 0'; done
 fresh; day 1; isdefault chromium.desktop; add; : > "$NOTES"; prefs google-chrome Default none "$on"; day 2; add
 ok "Chrome isn't the default and never had it: quiet" 'cards 0'
 rm -f "$T/opened"; PATH="$T/bin:$T/tools" sh "$script" chrome-switch "$E" "$C"
