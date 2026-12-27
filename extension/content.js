@@ -277,6 +277,17 @@
     applied.delete(el);
   }
 
+  // Hovering or focusing: taking the text color off a big container and putting
+  // it back would restyle everything in it, twice. So it keeps the colors that
+  // are inherited, and counts as still having the site's text color from before.
+  const held = new Set();
+  function hold(el) {
+    const own = rules.get(el.getAttribute('data-owt'))?.find((r) => r.includes('#_) {'));
+    if (!own || applied.has(el) || el instanceof SVGElement || el.getElementsByTagName('*').length <= HOVER_SUBTREE_MAX) return clear(el);
+    held.add(el);
+    writeRules(el, [...own.matchAll(/ ((?:caret-|scrollbar-)?color): (.*?) !important;/g)].map((m) => [m[1], m[2]]), []);
+  }
+
   // Parent across shadow DOM boundaries.
   // Asked through the prototype: a form's fields hide its own properties, so
   // one named parentElement would send us round in circles.
@@ -892,7 +903,7 @@
       behind = { orig: base, mapped: P.bg };
     }
     const csColor = cs.color;
-    const siteColor = siteValue(el, 'color', csColor);
+    const siteColor = held.has(el) ? siteVals.get(el).color : siteValue(el, 'color', csColor);
     noteSite(el, 'color', siteColor, csColor);
     // currentColor resolves to whatever color we gave an ancestor.
     const own = (raw) => parse(raw === csColor ? siteColor : raw);
@@ -1223,7 +1234,8 @@
       }
     }
     const resume = pauseTransitions(els);
-    els.forEach(clear);
+    held.clear();
+    els.forEach(still ? hold : clear);
     if (full) {
       detectBase();
       // Rules are rebuilt from scratch (drops ones no element uses any more).
