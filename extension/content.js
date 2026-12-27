@@ -1632,7 +1632,15 @@
   function fullPass() {
     if (!document.documentElement) return;
     cancelAnimationFrame(sheetFrame); sheetFrame = 0;
+    const start = performance.now();
     processRoots([document.documentElement], { full: true });
+    lastFull = performance.now();
+    gap = Math.min(2000, Math.max(FULL_PASS_GAP, (lastFull - start) * 5));
+  }
+  // At once if the page is still small, so that no old color shows.
+  function fullSoon() {
+    if (gap > FULL_PASS_GAP && lastFull + gap > performance.now()) schedule(null, 'full');
+    else fullPass();
   }
 
   // ---------- watching for changes ----------
@@ -1668,12 +1676,15 @@
 
   // Full passes are expensive on big pages; a site animating a color variable
   // on <html> could otherwise trigger one every 30 ms.
+  // Sites also flip classes there again and again while loading, so the longer
+  // a pass takes, the longer until the next. The last change is never skipped.
   const FULL_PASS_GAP = 400;
-  let lastFull = -FULL_PASS_GAP;
+  let gap = FULL_PASS_GAP;
+  let lastFull = -gap;
 
   function flush() {
     timer = 0;
-    const wait = lastFull + FULL_PASS_GAP - performance.now();
+    const wait = lastFull + gap - performance.now();
     if (pendingFull && wait > 0) {
       timer = setTimeout(flush, wait);
       return;
@@ -1682,7 +1693,7 @@
     pendingTrees = new Set();
     pendingSingles = new Set();
     pendingFull = false;
-    if (full) { lastFull = performance.now(); return fullPass(); }
+    if (full) return fullPass();
     processRoots(outermost(trees), { singles: [...singles] });
   }
 
@@ -1771,7 +1782,7 @@
     const onSheetLoad = (link) => link.addEventListener('load', () => {
       forgetRules();
       if (document.readyState !== 'loading') return cssChanged();
-      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullPass(); });
+      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
     }, { once: true });
     observer = new MutationObserver((records) => {
       for (const r of records) {
@@ -1892,7 +1903,7 @@
     lastToml = reply.toml;
     // Theme from the start: elements get their colors as the page streams in.
     watch(); fullPass(); watchStates();
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fullPass, { once: true });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fullSoon, { once: true });
     // Late stylesheets and fonts can change colors after DOMContentLoaded.
     window.addEventListener('load', () => schedule(null, 'full'), { once: true });
     // Print the site as it is: themed colors print as pale grey on white
