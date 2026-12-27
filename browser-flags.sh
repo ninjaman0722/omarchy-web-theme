@@ -3,7 +3,7 @@
 # takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
-#        browser-flags.sh chrome|chrome-switch|edge <extension dir> <config dir>
+#        browser-flags.sh chrome|chrome-switch|edge|firefox|zen <extension dir> <config dir>
 #
 # These browsers start with the flags in a file in ~/.config, and Omarchy loads
 # its own extensions through the --load-extension= line there. Our folder is
@@ -23,6 +23,10 @@
 #   browser. Neither lets other programs open its extensions page. If the
 #   browser's own settings show it still isn't working on a later day, the
 #   notification comes back, up to three in all.
+# - Firefox and Zen only take add-ons from Mozilla's store. For those, add tells
+#   them where firefox-host.sh is, which hands the add-on the theme, in
+#   ~/.mozilla/native-messaging-hosts (remove takes it out again). If one of them
+#   is the default browser, a notification opens the add-on's page.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
@@ -39,6 +43,17 @@ about() { # name: sets the flags file, command, label and desktop entry
   esac
 }
 flag='--load-extension='
+addon=web-theme@ninjaman0722 host=ninjaman0722.web_theme
+page=https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/
+hosts=$HOME/.mozilla/native-messaging-hosts # Zen looks there too
+gecko() { # name: sets the command, label and desktop entry
+  case $1 in
+    firefox) cmd=firefox label=Firefox ;;
+    zen) cmd=zen-browser label=Zen ;;
+    *) return 1 ;;
+  esac
+  desktop=$1.desktop
+}
 
 warn() { echo "browser-flags: $*" >&2; }
 die() { warn "$*"; exit 1; }
@@ -116,6 +131,33 @@ notify() { # headline, text, more options
   omarchy-notification-send "$@" || warn "$1: $2"
 }
 
+# Ours: a file with our name in it, that only we can write to.
+our_host() { [ -f "$1" ] && [ ! -L "$1" ] && private "$1" && [ "$(jq -r .name -- "$1" 2>/dev/null)" = "$host" ]; }
+add_host() {
+  to=$hosts/$host.json script=$(readlink -e -- "${0%/*}/firefox-host.sh") && [ -x "$script" ] || { warn "firefox-host.sh is missing or can't be run"; return 1; }
+  for d in "$HOME/.mozilla" "$hosts"; do
+    [ -e "$d" ] || [ -L "$d" ] || { mkdir -m 700 -- "$d" && note "made $d"; }
+    [ -d "$d" ] && private "$(readlink -e -- "$d")" || { warn "$d isn't a folder private to this account, leaving it alone"; return 1; }
+  done
+  if [ -e "$to" ] || [ -L "$to" ]; then our_host "$to" || { warn "$to isn't ours, leaving it alone"; return 1; }; fi
+  want=$(jq -n --arg n "$host" --arg p "$script" --arg a "$addon" \
+    '{ name: $n, description: "Hands Web Theme for Omarchy the current theme", path: $p, type: "stdio", allowed_extensions: [$a] }') || return 1
+  [ ! -e "$to" ] || [ "$(cat -- "$to")" != "$want" ] || return 0
+  tmp=$(mktemp "$hosts/.web-theme.XXXXXXXXXX") && printf '%s\n' "$want" > "$tmp" && mv -fT -- "$tmp" "$to" || return 1
+  tmp=
+}
+remove_host() {
+  ! our_host "$hosts/$host.json" || rm -f -- "$hosts/$host.json"
+  for d in "$hosts" "$HOME/.mozilla"; do ! noted "made $d" || rmdir -- "$d" 2>/dev/null; done # only if empty
+}
+# Whether a profile of Firefox or Zen has the add-on. Prints on or missing.
+gecko_state() { # name
+  for p in "$HOME"/.mozilla/"$1"/*/ "$conf"/mozilla/"$1"/*/ "$HOME/.$1"/*/ "$conf/$1"/*/; do
+    if [ -e "${p}extensions/$addon.xpi" ]; then echo on; return; fi
+  done
+  echo missing
+}
+
 add() {
   own=${ext%/extension}
   record=$own/.browsers
@@ -139,6 +181,19 @@ add() {
     [ $r -ne 1 ] || continue
     note "$n"
     if [ $r -eq 0 ] && command -v "$cmd" >/dev/null; then restart="$restart${restart:+, }$label"; fi
+  done
+  # Firefox and Zen. The add-on asks for the theme, nothing has to be restarted.
+  for n in firefox zen; do
+    gecko "$n"
+    command -v "$cmd" >/dev/null || continue
+    add_host || break
+    [ "$default" != "$desktop" ] || { only=$label; restart=; }
+    if [ "$(gecko_state "$n")" = on ]; then
+      noted "$n loaded" || note "$n loaded"
+    # Not if it was there before: then the user removed it.
+    elif [ "$default" = "$desktop" ] && ! noted "$n loaded"; then
+      remind "$n" "$n" "$label" "$label needs one add-on. Click to open its page."
+    fi
   done
   # One card, about the browser that's used. Without a default we know, all.
   case $default in google-chrome.desktop|microsoft-edge.desktop) restart= ;; esac
@@ -208,6 +263,11 @@ edge() {
   exec microsoft-edge-stable --new-window
 }
 
+gecko_page() { # name
+  gecko "$1" || exit 1
+  exec "$cmd" "$page"
+}
+
 remove() {
   sleep "${WEB_THEME_WAIT:-5}"
   # Also if it's only turned off: removing it later runs nothing of ours.
@@ -224,6 +284,7 @@ remove() {
     # Made by us and nothing added since.
     if [ ! -L "$f" ] && [ ! -s "$f" ] && noted "$n made"; then rm -f -- "$f"; fi
   done
+  remove_host
   # A later install starts over.
   [ -L "$own" ] || rm -f -- "$own/.browsers"
   # These stay on screen until they're clicked.
@@ -242,6 +303,7 @@ main() {
     chrome) chrome ;;
     chrome-switch) chrome_switch ;;
     edge) edge ;;
+    firefox|zen) gecko_page "$1" ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
     *) die "unknown mode: $1" ;;
   esac

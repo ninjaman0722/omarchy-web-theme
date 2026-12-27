@@ -17,7 +17,7 @@ const OLD_NAMES = {
 // firefox-host.sh. One answer serves everyone who asks within half a second.
 let asked = null;
 const readPalette = () => (chrome.runtime.sendNativeMessage && chrome.runtime.getBrowserInfo
-  ? asked ||= chrome.runtime.sendNativeMessage('omarchy_web_theme', 0).finally(() => setTimeout(() => { asked = null; }, 500))
+  ? asked ||= chrome.runtime.sendNativeMessage('ninjaman0722.web_theme', 0).finally(() => setTimeout(() => { asked = null; }, 500))
   : fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))).catch(() => '');
 
 // { background: '#1a1b26', ... }, or null for an empty or half-written file.

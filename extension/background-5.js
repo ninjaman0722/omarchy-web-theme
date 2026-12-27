@@ -38,7 +38,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // async reply
 });
 
-const ON = 'Omarchy Web Theme', OFF = `${ON} (off for this site)`;
+// Listening is enough to have Firefox wait with an update until it's restarted. A
+// new copy in an open page can't tell our colors on an editor from the site's.
+chrome.runtime.onUpdateAvailable.addListener(() => {});
+
+const ON = 'Web Theme for Omarchy', OFF = `${ON} (off for this site)`;
 
 // --- the icon: a browser window with lines of text, in the theme's colors ---
 const GREY = { accent: '#8c8c8c', background: '#3c3c3c', green: '#b4b4b4', red: '#b4b4b4', yellow: '#b4b4b4' };

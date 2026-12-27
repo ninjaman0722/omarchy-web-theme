@@ -62,7 +62,7 @@ async function start() {
   $('icons').addEventListener('change', (e) => store.set({ crossIcons: e.target.checked }));
 
   // Browser pages have no script of ours to ask, and a busy page answers late.
-  const asked = chrome.tabs.sendMessage(tab?.id, { type: 'owt-dark' }, { frameId: 0 })
+  const asked = (async () => chrome.tabs.sendMessage(tab.id, { type: 'owt-dark' }, { frameId: 0 }))()
     .then((d) => { dark = d ?? dark; show(); }).catch(show);
   await Promise.race([asked, new Promise((ok) => setTimeout(ok, 50))]);
   show();

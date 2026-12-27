@@ -1,4 +1,4 @@
-// Omarchy Web Theme: content script.
+// Web Theme for Omarchy: content script.
 //
 // For every element it reads the computed colors, works out each color's role
 // (page background, raised surface, body text, dim text, accent, border) and

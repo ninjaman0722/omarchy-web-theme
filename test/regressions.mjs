@@ -15,7 +15,7 @@ const page = await launch(port, ...load(ext), '--window-size=1200,900');
 const worker = async (expr) => {
   for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) {
     const k = connect(w.webSocketDebuggerUrl);
-    const ours = await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme', v = ours && await k.ev(expr);
+    const ours = await k.ev(`chrome.runtime.getManifest().name`) === 'Web Theme for Omarchy', v = ours && await k.ev(expr);
     k.ws.close();
     if (ours) return v;
   }
@@ -720,7 +720,7 @@ await t('nothing kept for a page grows without a limit', 'grows', async () => {
   // Watches the extension's own lists, in the world its script runs in.
   const events = []; page.ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.method === 'Runtime.executionContextCreated') events.push(m.params.context); });
   await send('Runtime.enable'); await sleep(200); await send('Runtime.disable');
-  const world = events.findLast((c) => c.name === 'Omarchy Web Theme');
+  const world = events.findLast((c) => c.name === 'Web Theme for Omarchy');
   const inWorld = async (expression) => (await send('Runtime.evaluate', { expression, contextId: world.id, returnByValue: true })).result.result?.value;
   await inWorld(`(()=>{const m=globalThis.__m={maps:new Set(),lists:new Set()};for(const C of [Map,WeakMap]){const set=C.prototype.set;C.prototype.set=function(k,v){if(C===Map)m.maps.add(this);if(Array.isArray(v)&&typeof v[0]==='function')m.lists.add(v);return set.call(this,k,v)}}const push=Array.prototype.push;Array.prototype.push=function(...a){if(a[0] instanceof WeakRef)m.lists.add(this);return push.apply(this,a)}})()`);
   await ev(`(async()=>{const wait=(ms)=>new Promise(r=>setTimeout(r,ms));for(let k=0;k<24;k++){
@@ -838,7 +838,7 @@ await t('toolbar icon loses its grey when the site is turned on elsewhere', 'tex
   const title = () => worker(`chrome.tabs.query({}).then((ts) => chrome.action.getTitle({ tabId: ts[0].id }))`), host = new URL(base).host;
   await worker(`chrome.storage.local.set({disabled:['${host}']})`); await go('text'); const a = await title();
   await worker(`chrome.storage.local.set({disabled:[]})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); const b = await title();
-  return [/off for this site/.test(a) && b.trim() === 'Omarchy Web Theme', `${a} -> ${b}`];
+  return [/off for this site/.test(a) && b.trim() === 'Web Theme for Omarchy', `${a} -> ${b}`];
 });
 await t('and keeps following the theme after that', 'text', async () => {
   const host = new URL(base).host, look = () => ev(`window.dispatchEvent(new Event('focus'))`).then(() => sleep(600));

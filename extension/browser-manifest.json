@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Omarchy Web Theme",
+  "name": "Web Theme for Omarchy",
   "version": "0.4.4",
   "description": "Repaints websites with the current Omarchy theme palette.",
   "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
   "permissions": ["storage", "activeTab"],
   "background": { "service_worker": "background-5.js" },
   "action": {
-    "default_title": "Omarchy Web Theme",
+    "default_title": "Web Theme for Omarchy",
     "default_popup": "popup.html",
     "default_icon": { "16": "icon-16.png", "32": "icon-32.png" }
   },

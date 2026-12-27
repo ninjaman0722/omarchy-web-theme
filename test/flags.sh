@@ -15,11 +15,11 @@ for b in chromium brave-origin; do printf '#!/bin/sh\n' > "$T/bin/$b"; done
 chmod +x "$T/bin/"*
 fresh() {
   H=$(mktemp -d "$T/h.XXXXXX"); C=$H/config; E=$H/share/omarchy-web-theme/extension; G=$H/plugin; NOTES=$H/notes
-  mkdir -p "$C" "$E" "$G"; echo '{}' > "$E/manifest.json"; : > "$NOTES"; export NOTES
+  mkdir -p "$C" "$E" "$G"; export HOME="$H"; echo '{}' > "$E/manifest.json"; : > "$NOTES"; export NOTES
   F=$C/chromium-flags.conf
 }
 # Without the real Chrome, if this machine has it.
-mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat jq; do ln -s "$(command -v $c)" "$T/tools/$c"; done
+mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm mkdir rmdir grep sleep cat jq; do ln -s "$(command -v $c)" "$T/tools/$c"; done
 add() { e=$(PATH="$T/bin:$T/tools" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
 remove() { e=$(PATH="$T/bin:$T/tools" WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
 conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
@@ -155,6 +155,31 @@ ok "Chrome isn't the default and never had it: quiet" 'cards 0'
 rm -f "$T/opened"; PATH="$T/bin:$T/tools" sh "$script" chrome-switch "$E" "$C"
 ok "clicking it helps with Chrome's switch" 'grep -q "chrome://extensions" "$NOTES" && [ -e "$T/opened" ]'
 ok "no temp files left" '[ -z "$(find "$T" -name ".web-theme.*")" ]'
+
+# Firefox and Zen: the program that hands the add-on the theme, and the add-on's page.
+rm -f "$T/bin/"*-stable; M=.mozilla/native-messaging-hosts J=$M/ninjaman0722.web_theme.json
+for b in firefox zen-browser; do printf '#!/bin/sh\necho "%s $*" > "%s"\n' $b "$T/opened" > "$T/bin/$b"; chmod +x "$T/bin/$b"; done
+fresh; day 1; isdefault firefox.desktop; add; add
+ok "Firefox: told where the program is" '[ "$(jq -r .path "$H/$J")" = "$here/firefox-host.sh" ] && [ "$(jq -c .allowed_extensions "$H/$J")" = "[\"web-theme@ninjaman0722\"]" ]'
+ok "Firefox is the default: one card, for the add-on's page" 'cards 1 && grep -Fq "Web Theme in Firefox Firefox needs one add-on. Click to open its page. --sticky --exec sh $script firefox $E" "$NOTES"'
+rm -f "$T/opened"; PATH="$T/bin:$T/tools" sh "$script" firefox "$E" "$C"
+ok "clicking it opens the page" 'grep -Fxq "firefox https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/" "$T/opened"'
+day 2; add; ok "still not there the next day: a reminder" 'cards 2'
+mkdir -p "$C/mozilla/firefox/a.default/extensions"; : > "$C/mozilla/firefox/a.default/extensions/web-theme@ninjaman0722.xpi"; day 3; add; ok "quiet once it's there" 'cards 2'
+rm -r "$C/mozilla"; day 4; add; ok "quiet if the user removed it" 'cards 2'
+rmdir "$G"; remove; ok "removed again, with the folders made for it" '[ ! -e "$H/.mozilla" ]'
+fresh; isdefault zen.desktop; add; ok "Zen: its own card" 'cards 1 && grep -Fq "sh $script zen $E" "$NOTES"'
+fresh; isdefault chromium.desktop; mkdir -p "$H/$M"; echo '{}' > "$H/$M/other.json"; add
+ok "Firefox isn't the default: set up, without a card" '[ -e "$H/$J" ] && ! grep -Fq Firefox "$NOTES"'
+rmdir "$G"; remove; ok "someone else's program there is kept" '[ ! -e "$H/$J" ] && [ -e "$H/$M/other.json" ]'
+fresh; mkdir -p "$H/$M"; echo '{"name":"x"}' > "$H/$J"; add; ok "a file there that isn't ours is left alone" '[ "$(cat "$H/$J")" = "{\"name\":\"x\"}" ] && [ -n "$e" ]'
+rmdir "$G"; remove; ok "also on removal" '[ -e "$H/$J" ]'
+fresh; mkdir -p "$H/$M"; chmod 777 "$H/$M"; add; ok "a folder others can write to is left alone" '[ ! -e "$H/$J" ] && [ -n "$e" ]'
+rm "$T/bin/firefox" "$T/bin/zen-browser"; fresh; add; ok "without Firefox, no folder is made" '[ ! -e "$H/.mozilla" ]'
+mkdir -p "$H/.local/state/omarchy/current/theme"; P=$H/.local/state/omarchy/current/theme/colors.toml; cp "$here/test/nord.toml" "$P"
+printf '\001\000\000\0000' | sh "$here/firefox-host.sh" > "$H/answer"
+ok "the program answers with the theme, and its length" '[ "$(tail -c +5 "$H/answer" | jq -j .; echo .)" = "$(cat "$P"; echo .)" ] && [ $(od -An -tu4 -N4 "$H/answer") = $(($(wc -c < "$H/answer") - 4)) ]'
+rm "$P"; printf '\001\000\000\0000' | sh "$here/firefox-host.sh" > "$H/answer" 2>/dev/null; ok "and with nothing if there is no theme" '[ ! -s "$H/answer" ]'
 
 [ $failed = 0 ] && echo "all passed" || echo FAILED
 exit $failed
