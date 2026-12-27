@@ -1,34 +1,26 @@
 // Regression tests from the Gemini Neon audit. Each case is a bug that once
 // shipped; all should print PASS. Usage: node test/regressions.mjs
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
-import { testExtension } from './ext.mjs';
+import { testExtension, launch, load, connect, sleep } from './ext.mjs';
 const ext = testExtension();
 const port = 9345;
-const browser = spawn('chromium', ['--headless=new', `--remote-debugging-port=${port}`,
-  `--user-data-dir=${mkdtempSync(join(tmpdir(), 'owt-reg-'))}`, `--load-extension=${ext}`,
-  `--disable-extensions-except=${ext}`, '--disable-features=DisableLoadExtensionCommandLineSwitch',
-  '--no-first-run', '--window-size=1200,900', 'about:blank'], { stdio: 'ignore' });
-process.on('exit', () => browser.kill()); // also after a crash: the next run would talk to this browser
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const page = await launch(port, ...load(ext), '--window-size=1200,900');
 
-function connect(url) {
-  const ws = new WebSocket(url); let id = 0; const pend = new Map();
-  ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } });
-  const ready = new Promise((r) => ws.addEventListener('open', r));
-  const send = async (method, params = {}) => { await ready; return new Promise((r) => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })); }); };
-  const ev = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result.result?.value;
-  return { send, ev, ws };
-}
-let targets;
-for (let i = 0; i < 50; i++) { try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; } catch { await sleep(200); } }
-const page = connect(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
-
+const worker = async (expr) => {
+  for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) {
+    const k = connect(w.webSocketDebuggerUrl);
+    const ours = await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme', v = ours && await k.ev(expr);
+    k.ws.close();
+    if (ours) return v;
+  }
+};
+const nord = () => copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
 const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
@@ -230,18 +222,12 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
 
 // Disabled site: the button says so and the page is left alone.
 await go('text');
-let sw = null;
-for (const t of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === 'service_worker')) {
-  const c = connect(t.webSocketDebuggerUrl);
-  if (await c.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme') sw = c; else c.ws.close();
-}
-await sw.ev(`chrome.storage.local.set({disabled: ['${new URL(base).host}']})`);
+await worker(`chrome.storage.local.set({disabled: ['${new URL(base).host}']})`);
 await go('text');
-const title = await sw.ev(`chrome.tabs.query({}).then(ts => chrome.action.getTitle({tabId: ts[0].id}))`);
+const title = await worker(`chrome.tabs.query({}).then(ts => chrome.action.getTitle({tabId: ts[0].id}))`);
 const untouched = await cs('#strong', 'color');
 check('disabled site: button + untouched', /off for this site/.test(title) && untouched === 'rgb(17, 17, 17)', `title=${title} text=${untouched}`);
-await sw.ev(`chrome.storage.local.set({disabled: []})`);
-sw.ws.close();
+await worker(`chrome.storage.local.set({disabled: []})`);
 
 // First mouse move on a big page must not change <body>'s color.
 await go('big');
@@ -331,12 +317,14 @@ const ctr = (a, b) => { const L = (s) => { const [r, g, bb] = s.match(/[\d.]+/g)
 // Brave and Helium add a little noise to pixels read from a canvas.
 const near = (a, b) => { const n = (s) => String(s).match(/\d+/g) || [], x = n(a), y = n(b); return x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) <= 2); };
 const centerOf = (expr) => page.ev(`(() => { const r = (${expr}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-const moveTo = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(250); };
+const move = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(250); };
+const mid = (s) => centerOf(`document.querySelector('${s}')`);
+const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(150); };
 
 // Inherited text keeps its color after hover, appended content and attribute flips.
 await go('inherit');
 let [ix, iy] = await centerOf(`document.getElementById('ia')`);
-await moveTo(ix, iy); await moveTo(600, 800);
+await move(ix, iy); await move(600, 800);
 await page.ev(`document.body.appendChild(Object.assign(document.createElement('div'), { id: 'ic', textContent: 'added' })); document.getElementById('ib').setAttribute('data-x', '1')`);
 await sleep(300);
 const inh = [await cs('#ia', 'color'), await cs('#ic', 'color'), await cs('#ib', 'color')];
@@ -359,7 +347,7 @@ await go('shadow');
 const sh = (id) => page.ev(`getComputedStyle(document.getElementById('host').shadowRoot.getElementById('${id}')).backgroundColor`);
 const [s1x, s1y] = await centerOf(`document.getElementById('host').shadowRoot.getElementById('sb1')`);
 const [s2x, s2y] = await centerOf(`document.getElementById('host').shadowRoot.getElementById('sb2')`);
-await moveTo(s1x, s1y); await moveTo(s2x, s2y);
+await move(s1x, s1y); await move(s2x, s2y);
 const sh1 = await sh('sb1'), sh2 = await sh('sb2');
 check('shadow DOM sibling hover moves', sh1 !== sh2 && sh2 === 'rgb(191, 97, 106)', `sb1=${sh1} sb2=${sh2}`);
 
@@ -391,7 +379,7 @@ check('editor content left untouched', edHtml === '<p>Hello <b>bold</b></p>' && 
 await go('nested');
 const [nx, ny] = await centerOf(`document.getElementById('np')`);
 const [ax, ay] = await centerOf(`document.getElementById('naway')`);
-await moveTo(nx, ny); await moveTo(ax, ay);
+await move(nx, ny); await move(ax, ay);
 await page.ev(`document.body.insertAdjacentHTML('beforeend', '<div><p id=n2>late <b id=n3>x</b></p></div>')`);
 await sleep(300);
 const nested = [await cs('#np', 'color'), await cs('#nb', 'color'), await cs('#n2', 'color'), await cs('#n3', 'color')];
@@ -401,7 +389,7 @@ check('nested text stays strong after hover and inserts', nested.every((c) => c 
 await go('grad');
 const gi = await cs('#gb', 'backgroundImage'), gt = await cs('#gb', 'color');
 const gStop = gi.match(/rgb\([^)]*\)/)[0];
-check('text on a gradient stays readable', ctr(gStop, gt) >= 3, `${gt} on ${gStop} = ${ctr(gStop, gt).toFixed(2)}:1`);
+check('text on a gradient stays readable', gStop !== 'rgb(26, 115, 232)' && ctr(gStop, gt) >= 3, `${gt} on ${gStop} = ${ctr(gStop, gt).toFixed(2)}:1`);
 
 // Text on a picture keeps the site's readable color; text on a light texture is still themed.
 await go('hero');
@@ -419,8 +407,8 @@ check('transitions do not corrupt a repeat pass', tr[0] === 'rgb(216, 222, 233)'
 await go('toggle');
 const t0 = await cs('#ts', 'backgroundColor');
 const [tx0, ty0] = await centerOf(`document.getElementById('ts')`);
-await moveTo(tx0, ty0);
-for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: tx0, y: ty0, button: 'left', clickCount: 1 });
+await move(tx0, ty0);
+await click(tx0, ty0);
 await sleep(400);
 const t1 = await cs('#ts', 'backgroundColor');
 check('toggle switch changes when clicked', t0 !== t1 && t1 === 'rgb(129, 161, 193)', `${t0} -> ${t1}`);
@@ -430,12 +418,10 @@ await go('latecss');
 await page.ev(`document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.card{background:#fffbe6;padding:20px}' }))`);
 await sleep(800);
 const lb = await cs('#lc', 'backgroundColor'), lt = await cs('#lc', 'color');
-check('late stylesheet is themed', ctr(lb, lt) >= 4.5, `${lt} on ${lb} = ${ctr(lb, lt).toFixed(2)}:1`);
+check('late stylesheet is themed', lb !== 'rgb(255, 251, 230)' && ctr(lb, lt) >= 4.5, `${lt} on ${lb} = ${ctr(lb, lt).toFixed(2)}:1`);
 
 // --- round-4 audit ---
 const { send, ev } = page;
-const mid = async (s) => page.ev(`(()=>{const r=document.querySelector('${s}').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
-const move = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(250); };
 const cmd = async (c) => { await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F13', commands: [c] }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F13' }); await sleep(200); };
 // The colors really painted in a part of the screen, most common first.
 const colorsIn = async (x, y, width, height) => {
@@ -464,7 +450,7 @@ await t('class that recolors a sibling', 'sibling', async () => { await ev(`docu
 await t(':has() parent', 'has', async () => { await ev(`document.getElementById('t').className='on'`); await sleep(300); const v = await cs('#w', 'backgroundColor'); return [v !== 'rgb(255, 251, 230)', v]; });
 await t('z-index:-1 layer still painted', 'zneg', async () => { const s = (await send('Page.captureScreenshot', { format: 'png', clip: { x: 200, y: 200, width: 1, height: 1, scale: 1 } })).result.data; const px = await ev(`(async()=>{const i=new Image();i.src='data:image/png;base64,${s}';await i.decode();const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(i,0,0);return [...x.getImageData(0,0,1,1).data].slice(0,3).join()})()`); return [px !== '46,52,64', `pixel ${px}, layer ${await cs('#z', 'backgroundColor')}`]; });
 await t('currentColor icon/border after hover', 'icon', async () => { const a = [await cs('#p', 'fill'), await cs('#q', 'borderTopColor')]; for (const s of ['#b', '#q']) { const [x, y] = await mid(s); await move(x, y); } await move(1100, 850); const b = [await cs('#p', 'fill'), await cs('#q', 'borderTopColor')]; return [a.join() === b.join(), `before ${a.join(' ')} | after ${b.join(' ')}`]; });
-await t('placeholder contrast', 'placeholder', async () => { const f = await cs('#i', 'color', '::placeholder'), b = await cs('#i', 'backgroundColor'); const lum = (s) => { const [r, g, bb] = s.match(/[\d.]+/g).map(Number).map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * bb; }; const c = (Math.max(lum(f), lum(b)) + .05) / (Math.min(lum(f), lum(b)) + .05); return [c >= 3, `${f} on ${b} ${c.toFixed(2)}:1`]; });
+await t('placeholder contrast', 'placeholder', async () => { const f = await cs('#i', 'color', '::placeholder'), b = await cs('#i', 'backgroundColor'); const c = ctr(f, b); return [c >= 3, `${f} on ${b} ${c.toFixed(2)}:1`]; });
 await t('box-shadow outline', 'shadowb', async () => { const v = await cs('#d', 'boxShadow'); return [!v.includes('255, 255, 255') && !v.includes('208, 215, 222'), v]; });
 await t('system dark/light flips after load', 'scheme', async () => { await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await sleep(900); const v = await cs('#d', 'backgroundColor'); await send('Emulation.setEmulatedMedia', { features: [] }); return [v !== 'rgb(34, 34, 34)', v]; });
 await t('srcdoc iframe themed', 'srcdoc', async () => { const v = await ev(`getComputedStyle(document.getElementById('f').contentDocument.body).backgroundColor`); return [v !== 'rgb(255, 255, 255)', v]; });
@@ -476,11 +462,11 @@ await t("image the site filters itself is left alone", 'filt', async () => { con
 await t('copying keeps an inline transition', 'copytr', async () => { await ev(`getSelection().selectAllChildren(document.getElementById('c'))`); await cmd('copy'); const v = await ev(`document.getElementById('c').style.transition`), k = await cs('#c', 'color'); const d = await cs('#c', 'transitionDuration'); return [/color 1s/.test(v) && d === '1s' && k === FG, `${v} / ${d} / ${k}`]; });
 for (const [name, file] of [['faint accents (Rose Pine)', 'rose-pine'], ['raised = background (Last Horizon)', 'last-horizon'], ['raised = background (Solitude)', 'solitude'], ['faint accents (Catppuccin Latte)', 'catppuccin-latte'], ['faint accents (Flexoki Light)', 'flexoki-light']]) {
   copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
-  await t(`theme: ${name}`, 'theme', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'); const cols = []; for (const s of ['#a', '#y', '#b', '#g', '#c', '#m']) cols.push(await cs(s, 'color')); return [card !== bg && cols.every((c) => ctr(c, bg) >= 3 && c !== fg), `bg ${bg} card ${card} worst link ${Math.min(...cols.map((c) => ctr(c, bg))).toFixed(2)}:1, plain-text links ${cols.filter((c) => c === fg).length}`]; });
+  await t(`theme: ${name}`, 'theme', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'); const cols = []; for (const s of ['#a', '#y', '#b', '#g', '#c', '#m']) cols.push(await cs(s, 'color')); return [bg !== 'rgb(255, 255, 255)' && card !== bg && cols.every((c) => ctr(c, bg) >= 3 && c !== fg), `bg ${bg} card ${card} worst link ${Math.min(...cols.map((c) => ctr(c, bg))).toFixed(2)}:1, plain-text links ${cols.filter((c) => c === fg).length}`]; });
 }
 
 // --- 0.3.0: Opus + Neon audit of 0.2.2 ---
-copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+nord();
 await go('text');
 const html = (s) => ev(`document.querySelector('${s}').innerHTML`);
 const drag = async (from, to) => { // text or image drag with the real drag-and-drop machinery
@@ -505,7 +491,7 @@ for (const p of ['paste', 'pastecss']) for (const how of ['copy', 'cut']) {
 }
 await t('page text pasted into an editor stays plain', 'paste', async () => { await ev(`getSelection().selectAllChildren(out)`); await cmd('copy'); await ev(`document.getElementById('e').focus();getSelection().collapse(z.firstChild,3)`); await cmd('paste'); const h = await html('#e'); return [/zedplain page <a href="[^"]*#">text<\/a>/.test(h) && !/style|owt/.test(h), h]; });
 await t('page text dropped into an editor carries no theme colors', 'paste', async () => { await ev(`getSelection().selectAllChildren(out)`); const f = await ev(`(r=>[r.x+20,r.y+8])(out.getBoundingClientRect())`), to = await ev(`(r=>[r.x+26,r.y+8])(z.getBoundingClientRect())`); const d = await drag(f, to); const h = await html('#e'); return [!!d && /plain page <a href="[^"]*"[^>]*>text/.test(h) && !/color|owt/.test(h), h]; });
-await t('fade-out finishes and its overlay goes away', 'fade', async () => { await ev(`m.classList.add('closing')`); await sleep(900); const [x, y] = await mid('#b'); await move(x, y); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); const l = await ev(`log.join()`); return [l === 'end,clicked', l]; });
+await t('fade-out finishes and its overlay goes away', 'fade', async () => { await ev(`m.classList.add('closing')`); await sleep(900); const [x, y] = await mid('#b'); await move(x, y); await click(x, y); const l = await ev(`log.join()`); return [l === 'end,clicked', l]; });
 await t('transition: all keeps its non-color parts', 'fadeall', async () => { await ev(`m.classList.add('closing')`); await sleep(900); const l = await ev(`log.join()`); return [/end clip-path/.test(l) && /end opacity/.test(l) && !/cancel (clip|opac)/.test(l), l]; });
 await t('pausing colors keeps the other durations', 'timing', async () => { await ev(`d.className='x';d.style.opacity='.5'`); await sleep(500); const o = Number(await cs('#d', 'opacity')); return [o > 0.85, `opacity after 0.5 of 5 s: ${o}`]; });
 await t('inline transition-duration survives', 'longhand', async () => { await ev(`d.className='x'`); await sleep(300); const v = await ev(`d.getAttribute('style')`), k = await cs('#d', 'transitionDuration'); return [v === 'transition-duration:.4s' && k === '0.4s', `${v} / ${k}`]; });
@@ -538,14 +524,12 @@ await t('colored editor text prints dark', 'print', async () => {
   return [dark > 300 && pale === 0 && await cs('body', 'backgroundColor') === 'rgb(46, 52, 64)', `dark ${dark} pale ${pale}`];
 });
 await t('site turned off in another tab is untouched, and comes back', 'other', async () => {
-  let sw = null;
-  for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) { const k = connect(w.webSocketDebuggerUrl); if (await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme') { sw = k; break; } k.ws.close(); }
   const look = async () => `${await cs('body', 'backgroundColor')} ${await cs('#h', 'color')}`;
-  const set = async (list) => { await sw.ev(`chrome.storage.local.set({disabled:${JSON.stringify(list)}})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); };
+  const set = async (list) => { await worker(`chrome.storage.local.set({disabled:${JSON.stringify(list)}})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); };
   const a = await look(); await set([await ev(`location.host`)]);
   await move(...await mid('#h')); await ev(`document.body.className='x'`); await sleep(600);
   const b = await look(), marks = await ev(`document.querySelectorAll('[data-owt]').length+CSS.highlights.size`);
-  await set([]); await move(1100, 850); const k = await look(); sw.ws.close();
+  await set([]); await move(1100, 850); const k = await look();
   return [b === 'rgb(255, 255, 255) rgb(17, 17, 17)' && marks === 0 && a === k, `${a} -> ${b} (${marks} left) -> ${k}`];
 });
 // --- 0.3.0: second audit ---
@@ -557,14 +541,6 @@ await t("text moved inside an editor keeps its author's colors", 'move', async (
 await t('text dropped from another window adds no colors', 'pastecss', async () => { const [x, y] = await ev(`(r=>[r.x+10,r.y+8])(z.getBoundingClientRect())`); const data = { items: [{ mimeType: 'text/html', data: '<span style="color:rgb(34, 34, 34);background-color:rgb(250, 250, 250)">dropped</span>' }], dragOperationsMask: 1 }; for (const type of ['dragEnter', 'dragOver', 'drop']) { await send('Input.dispatchDragEvent', { type, x, y, data }); await sleep(60); } await sleep(200); const h = await html('#z'); return [h.includes('dropped') && !/style|owt/.test(h), h]; });
 await t('joining lines saves no editor background', 'join', async () => { await ev(`document.getElementById('e').focus();getSelection().collapse(z.firstChild,0);document.execCommand('delete')`); const h = await html('#e'); return [h.includes('onetwo') && !/style/.test(h), h]; });
 await t('past the rule cap, existing rules are still shared', 'capped', async () => { await ev(`document.body.append(Object.assign(document.createElement('p'),{id:'two',textContent:'y'}))`); await sleep(400); const v = await ev(`[one,two].map(e=>e.getAttribute('data-owt')+'/'+e.getAttribute('style')).join()`); return [/^(\d+)\/null,\1\/null$/.test(v), v]; });
-const worker = async (expr) => {
-  for (const w of (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((w) => w.type === 'service_worker')) {
-    const k = connect(w.webSocketDebuggerUrl);
-    const ours = await k.ev(`chrome.runtime.getManifest().name`) === 'Omarchy Web Theme', v = ours && await k.ev(expr);
-    k.ws.close();
-    if (ours) return v;
-  }
-};
 const uncache = () => send('Network.clearBrowserCache');
 const crossIcons = (on) => worker(`chrome.storage.local.set({crossIcons:${on}})`);
 await uncache(); svgLog.length = 0;
@@ -572,13 +548,12 @@ await t('icons from other servers are not requested by default', 'icons', async 
 await uncache(); svgLog.length = 0;
 await t("the site's own icons are repainted without a second request", 'own', async () => { const v = await cs('#a', 'backgroundImage'), n = svgLog.filter((r) => r.p === 'icon.svg').length; return [v.includes('data:image/png') && n === 1, `${n} request(s), ${v.slice(0, 40)}`]; });
 const press = async (key, code) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code }); await sleep(250); };
-const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(150); };
 const CLEAN = ['<p>onetwo words</p>', '<h2>one<span style="color: rgb(34, 34, 34);">two words</span></h2>', '<p>onetwo words</p>'];
 const joins = (put, act) => async () => { const v = []; for (const n of [1, 2, 3]) { const [x, y] = await mid(`#e${n} p:last-child`); await click(x, y); await ev(`(()=>{const e=e${n},a=e.firstElementChild.firstChild,b=e.lastElementChild.firstChild;${put}})()`); await act(); v.push(await html(`#e${n}`)); } return [v, v.join('')]; };
 await t('Backspace joining lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().collapse(b,0)', () => press('Backspace', 8))(); return [v.join() === CLEAN.join(), d]; });
 await t('Delete joining lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().collapse(a,3)', () => press('Delete', 46))(); return [v.join() === CLEAN.join(), d]; });
 await t('typing over two lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().setBaseAndExtent(a,2,b,1)', () => send('Input.insertText', { text: 'Z' }))(); return [v.join() === CLEAN.map((s) => s.replace(/one(<span[^>]*>)?two/, 'onZ$1wo')).join(), d]; });
-await t('big popover is themed whole', 'bigpop', async () => { await ev(`m.showPopover()`); await sleep(300); const a = await cs('#f', 'color'), b = await cs('#f', 'backgroundColor'); return [ctr(a, b) >= 4.5, `${a} on ${b}`]; });
+await t('big popover is themed whole', 'bigpop', async () => { await ev(`m.showPopover()`); await sleep(300); const a = await cs('#f', 'color'), b = await cs('#f', 'backgroundColor'); return [b !== 'rgb(238, 238, 255)' && ctr(a, b) >= 4.5, `${a} on ${b}`]; });
 await t('Ctrl+Shift+Backspace joining lines writes no colors into the text', 'joins', async () => { const [v, d] = await joins('getSelection().collapse(b,0)', async () => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, modifiers: 10 }); await sleep(200); })(); return [v.join() === CLEAN.join(), d]; });
 await t('joining lines inside a web component writes no colors into the text', 'joinshadow', async () => { await ev(`(()=>{const e=R.getElementById('e');e.focus();getSelection().collapse(e.lastElementChild.firstChild,0)})()`); await sleep(200); await press('Backspace', 8); await sleep(200); const h = await ev(`R.getElementById('e').innerHTML`); return [h === '<p>onetwo words</p>', h]; });
 await t('dialog backdrop is themed from its first frame', 'popover', async () => { const v = await ev(`(async()=>{const d=document.getElementById('dlg'),o=[];d.showModal();for(let i=0;i<4;i++){await new Promise(requestAnimationFrame);await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});o.push(getComputedStyle(d,'::backdrop').backgroundColor)}return o.join('|')})()`); return [v.split('|').every((x) => x === 'rgba(46, 52, 64, 0.9)'), v]; });
@@ -635,11 +610,11 @@ await t('image icons take the theme color', 'icons', async () => { const o = {};
 await t('patterns, photos and refused images keep their colors', 'icons', async () => { const v = [await cs('#pat', 'backgroundImage'), await cs('#no', 'backgroundImage'), await cs('#phot', 'content'), await cs('#phot', 'filter')]; return [v[0].includes('svg+xml') && v[1].includes('refuse.svg') && v[2] === 'normal' && v[3] === 'none', v.map((s) => s.slice(0, 40)).join(' | ')]; });
 await t("a logo's dark lettering is lightened, its colors stay", 'icons', async () => { const [x, y] = await ev(`(r=>[r.x,r.y])(mix.getBoundingClientRect())`); const word = [...await colorsIn(x + 60, y + 12, 20, 5)][0], red = [...await colorsIn(x + 10, y + 10, 10, 8)][0]; return [near(word, '216,222,233') && near(red, '234,67,53') && await ev(`mix.width+'x'+mix.height`) === '120x30', `${word} / ${red}`]; });
 await t('page that forbids data: images keeps its icons', 'csp', async () => { await sleep(900); const v = await cs('#a', 'backgroundImage'); return [v.includes('icon.svg'), v]; });
-await t('popover is readable, from its first frame', 'popover', async () => { const v = JSON.parse(await ev(`(async()=>{const e=document.getElementById('pop'),out=[];e.showPopover();for(let i=0;i<4;i++){await new Promise(requestAnimationFrame);await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});const s=getComputedStyle(e);out.push([s.color,s.backgroundColor])}return JSON.stringify(out)})()`)); const r = v.map(([f, b]) => +ctr(f, b).toFixed(1)); return [r.every((x) => x >= 4.5), `${r} ${v[0]}`]; });
-await t('popover in a shadow root is readable', 'popover', async () => { const [f, b] = JSON.parse(await ev(`(async()=>{const e=document.getElementById('h').shadowRoot.getElementById('p');e.showPopover();await new Promise(r=>setTimeout(r,300));const s=getComputedStyle(e);return JSON.stringify([s.color,s.backgroundColor])})()`)); return [ctr(f, b) >= 4.5, `${f} on ${b}`]; });
+await t('popover is readable, from its first frame', 'popover', async () => { const v = JSON.parse(await ev(`(async()=>{const e=document.getElementById('pop'),out=[];e.showPopover();for(let i=0;i<4;i++){await new Promise(requestAnimationFrame);await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});const s=getComputedStyle(e);out.push([s.color,s.backgroundColor])}return JSON.stringify(out)})()`)); const r = v.map(([f, b]) => +ctr(f, b).toFixed(1)); return [r.every((x) => x >= 4.5) && !v.join().includes('255, 251, 230'), `${r} ${v[0]}`]; });
+await t('popover in a shadow root is readable', 'popover', async () => { const [f, b] = JSON.parse(await ev(`(async()=>{const e=document.getElementById('h').shadowRoot.getElementById('p');e.showPopover();await new Promise(r=>setTimeout(r,300));const s=getComputedStyle(e);return JSON.stringify([s.color,s.backgroundColor])})()`)); return [b !== 'rgb(255, 251, 230)' && ctr(f, b) >= 4.5, `${f} on ${b}`]; });
 await t('light backdrops take the theme color, dark ones stay', 'popover', async () => { const v = []; for (const id of ['pop', 'dlg', 'dark']) { await ev(`(()=>{const e=document.getElementById('${id}');e.popover?e.showPopover():e.showModal()})()`); await sleep(300); v.push(await cs('#' + id, 'backgroundColor', '::backdrop')); await ev(`(()=>{const e=document.getElementById('${id}');e.popover?e.hidePopover():e.close()})()`); } return [v.join('|') === 'rgba(46, 52, 64, 0.9)|rgba(46, 52, 64, 0.9)|rgba(0, 0, 0, 0.5)', v.join(' | ')]; });
 await t('bigger logo files are repainted, at the same size', 'biglogo', async () => { await sleep(400); const v = JSON.parse(await ev(`JSON.stringify([getComputedStyle(word).filter,getComputedStyle(mx).content.slice(0,40),getComputedStyle(thin).content.slice(0,30),[auto.width,auto.height],getComputedStyle(photo).filter+getComputedStyle(photo).content,getComputedStyle(edge).content.slice(0,30)])`)); return [v[0] === 'invert(1)' && v[1].includes('data:image/png') && v[2].includes('data:') && v[5].includes('data:') && v[3].join() === '380,100' && v[4] === 'nonenormal', JSON.stringify(v)]; });
-await t('a repainted copy is never huge', 'noisy', async () => { await sleep(500); const n = await ev(`Math.max(...[big,small].map(e=>{const u=getComputedStyle(e).backgroundImage;return u.includes('data:image/png')&&u!==e.style.backgroundImage?u.length:0}))`); return [n <= 66000, `longest ${n} characters`]; });
+await t('a repainted copy is never huge', 'noisy', async () => { await sleep(500); const n = await ev(`Math.max(...[big,small].map(e=>{const u=getComputedStyle(e).backgroundImage;return u.includes('data:image/png')&&u!==e.style.backgroundImage?u.length:0}))`); return [n > 0 && n <= 66000, `longest ${n} characters`]; });
 await crossIcons(false);
 await t('pasting and copying never draw an unthemed frame', 'pastecss', async () => {
   // Records what the page looks like when frames are due; the wait makes one due at once.
@@ -650,17 +625,17 @@ await t('pasting and copying never draw an unthemed frame', 'pastecss', async ()
 });
 for (const file of ['nord', 'tokyo-night', 'catppuccin-latte']) {
   copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
-  await t(`dark page's icon stays readable (${file})`, 'darkbadge', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const f = (s) => cs(s, 'fill'); const p = ctr(await f('#play'), await f('#bg')), w = ctr(await f('#word'), await cs('body', 'backgroundColor')); return [p >= 2.5 && w >= 2.5, `triangle ${p.toFixed(2)}:1 word ${w.toFixed(2)}:1`]; });
-  await t(`line icon readable on its backing (${file})`, 'backing', async () => { const v = ctr(await cs('#st', 'stroke'), await cs('#bk', 'fill')); return [v >= 2.5, v.toFixed(2)]; });
+  await t(`dark page's icon stays readable (${file})`, 'darkbadge', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const f = (s) => cs(s, 'fill'); const p = ctr(await f('#play'), await f('#bg')), w = ctr(await f('#word'), await cs('body', 'backgroundColor')); return [await cs('body', 'backgroundColor') !== 'rgb(15, 15, 15)' && p >= 2.5 && w >= 2.5, `triangle ${p.toFixed(2)}:1 word ${w.toFixed(2)}:1`]; });
+  await t(`line icon readable on its backing (${file})`, 'backing', async () => { const v = ctr(await cs('#st', 'stroke'), await cs('#bk', 'fill')); return [await cs('#bk', 'fill') !== 'rgb(255, 255, 255)' && v >= 2.5, v.toFixed(2)]; });
 }
 for (const [file, light] of [['vantablack', 0], ['white', 1], ['rose-pine', 1], ['catppuccin-latte', 1]]) {
   copyFileSync(`/usr/share/omarchy/themes/${file}/colors.toml`, join(ext, 'colors.toml'));
-  await t(`nested cards and buttons readable (${file})`, 'nested3', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const g = (s, p) => cs(s, p); const c1 = await g('#c1', 'backgroundColor'), c2 = await g('#c2', 'backgroundColor'), b1 = await g('#c1', 'borderTopColor'); const btn = Math.min(ctr(await g('#red', 'backgroundColor'), await g('#red', 'color')), ctr(await g('#grn', 'backgroundColor'), await g('#grn', 'color'))); return [c1 !== c2 && b1 !== c1 && btn >= 3, `c1 ${c1} c2 ${c2} border ${b1} worst button ${btn.toFixed(2)}:1`]; });
+  await t(`nested cards and buttons readable (${file})`, 'nested3', async () => { await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(700); const g = (s, p) => cs(s, p); const c1 = await g('#c1', 'backgroundColor'), c2 = await g('#c2', 'backgroundColor'), b1 = await g('#c1', 'borderTopColor'); const btn = Math.min(ctr(await g('#red', 'backgroundColor'), await g('#red', 'color')), ctr(await g('#grn', 'backgroundColor'), await g('#grn', 'color'))); return [c1 !== 'rgb(246, 248, 250)' && c1 !== c2 && b1 !== c1 && btn >= 3, `c1 ${c1} c2 ${c2} border ${b1} worst button ${btn.toFixed(2)}:1`]; });
   if (light) await t(`icon cut-outs readable (${file})`, 'badge', async () => { const v = [ctr(await cs('#play', 'fill'), await cs('#bg', 'fill')), ctr(await cs('#glyph', 'fill'), await cs('#hole', 'fill'))]; return [Math.min(...v) >= 2.5, v.map((n) => n.toFixed(2)).join(' ')]; });
 }
 
 // Several icons in one file: each follows the place it's shown.
-copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+nord();
 await go('text'); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
 const painted = async (sel, dx, dy) => { const r = await ev(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return [r.x,r.y]})()`); return [...await colorsIn(r[0] + dx, r[1] + dy, 2, 2)][0]; };
 await t('icons that share a file are repainted one by one', 'sheet', async () => {
@@ -684,7 +659,7 @@ await t('hovering a big container recolors what is inside', 'bighover', async ()
   return [y[0] === RED && y[1] === RED && y[2] !== 'rgb(255, 251, 230)' && y[2] !== x[2] && y[3] === FG && x[3] !== FG && x.join() === z.join(), `${x.join(' ')} -> ${y.join(' ')} -> ${z.join(' ')}`];
 });
 await t("a component's !important in a cascade layer is themed", 'shlayer', async () => { const v = await ev(`['p','q'].map(i=>getComputedStyle(h.shadowRoot.getElementById(i)).backgroundColor+' '+h.shadowRoot.getElementById(i).hasAttribute('style')).join(' / ')`); return [!v.includes('255, 251, 230') && v.endsWith('false'), v]; });
-await t('resetting a form resets its colors', 'reset', async () => { const [x, y] = await mid('#i'), a = await cs('#s', 'backgroundColor'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await move(1100, 850); const b = await cs('#s', 'backgroundColor'); await ev('f.reset()'); await sleep(300); const c = await cs('#s', 'backgroundColor'); return [b === RED && a === c, `${a} -> ${b} -> ${c}`]; });
+await t('resetting a form resets its colors', 'reset', async () => { const [x, y] = await mid('#i'), a = await cs('#s', 'backgroundColor'); await click(x, y); await move(1100, 850); const b = await cs('#s', 'backgroundColor'); await ev('f.reset()'); await sleep(300); const c = await cs('#s', 'backgroundColor'); return [b === RED && a === c, `${a} -> ${b} -> ${c}`]; });
 
 // From the audit of 0.4.2, and the marketplace's review of 0.4.1.
 await t('a download that turns out too big is stopped', 'text', async () => {
@@ -695,10 +670,10 @@ await t("a site's own editor buttons write no theme colors", 'toolbar', async ()
   const v = [];
   for (const how of ['#ins', '#ptr', 'key']) {
     await go('toolbar');
-    const [x, y] = await mid('#e p'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    const [x, y] = await mid('#e p'); await click(x, y);
     await ev(`getSelection().setBaseAndExtent(document.querySelector('h2').firstChild,4,document.querySelector('p').firstChild,3)`); await sleep(200);
     if (how === 'key') for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, modifiers: 2 });
-    else { const [a, b] = await mid(how); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: a, y: b, button: 'left', clickCount: 1 }); }
+    else { const [a, b] = await mid(how); await click(a, b); }
     await sleep(200); v.push(await ev(`document.getElementById('e').innerHTML`));
   }
   return [v.every((h) => h.includes('Minu1 May') && !/216, 222|255, 255, 255|46, 52/.test(h)), v.join(' | ')];
@@ -716,7 +691,7 @@ await t('icons animated through one file never show an old color', 'frames', asy
 await t('thin dark icons in a file with a red one do not turn red', 'bigsheet', async () => { await sleep(1500); const v = await painted('i', 5, 5); return [near(v, '216,222,233'), v]; });
 await t('resetting a form inside a component resets its colors', 'shreset', async () => {
   const s = `getComputedStyle(h.shadowRoot.getElementById('s')).backgroundColor`, a = await ev(s);
-  const [x, y] = await ev(`(r=>[r.x+6,r.y+6])(h.shadowRoot.getElementById('i').getBoundingClientRect())`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  const [x, y] = await ev(`(r=>[r.x+6,r.y+6])(h.shadowRoot.getElementById('i').getBoundingClientRect())`); await click(x, y);
   await move(1100, 850); const b = await ev(s); await ev(`h.shadowRoot.getElementById('f').reset()`); await sleep(300); const c = await ev(s); return [b === RED && a === c, `${a} -> ${b} -> ${c}`];
 });
 await t('hovering a big container inside a component stays readable', 'shbig', async () => {
@@ -729,7 +704,7 @@ await t('an !important rule added inside a layer is themed', 'laterule', async (
 await t('content added early in loading shows no old color', 'early', async () => { const v = await ev('window.seen'); return [!!v && v !== 'rgb(255, 251, 230)', v]; });
 await t('a form field named parentElement does not hang the page', 'text', async () => {
   const v = await Promise.race([go('parentname').then(() => cs('#p', 'backgroundColor')), sleep(8000).then(() => 'hangs')]);
-  if (v === 'hangs') { console.log('FAIL  the tab hangs, stopping'); browser.kill(); process.exit(1); }
+  if (v === 'hangs') { console.log('FAIL  the tab hangs, stopping'); process.exit(1); }
   return [v !== 'rgb(246, 248, 250)', v];
 });
 
@@ -760,7 +735,7 @@ await t('a visible page and its frames follow a theme switch without being focus
   copyFileSync('/usr/share/omarchy/themes/catppuccin-latte/colors.toml', join(ext, 'colors.toml'));
   await sleep(3500);
   const after = await look(), focused = await ev('__f');
-  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+  nord();
   await sleep(3500);
   const back = await look(), a = after.split(' | '), b = before.split(' | ');
   return [focused === 0 && a[0] !== b[0] && a[1] !== b[1] && back === before, `${before} -> ${after} -> ${back}`];
@@ -800,7 +775,7 @@ await t('theme with the old color0-15 names', 'theme', async () => {
   writeFileSync(join(ext, 'colors.toml'), `accent = "#6e6a58"\nforeground = "#ebdbb2"\nbackground = "#0d0d0d"\nselection_background = "#ebdbb2"\ncolor0 = "#0d0d0d"\ncolor1 = "#d35f5f"\ncolor2 = "#a3850e"\ncolor3 = "#4d574e"\ncolor4 = "#6e6a58"\ncolor5 = "#bfa75d"\ncolor6 = "#7a6a2c"\ncolor7 = '#f6f1dd'\ncolor8 = "#303531"\n`);
   await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
   const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'), red = await cs('#a', 'color');
-  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  nord(); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
   return [bg === 'rgb(13, 13, 13)' && ctr(card, fg) >= 7 && ctr(card, bg) > 1.03, `page ${bg}, card ${card}, text ${fg}, ${red}`];
 });
 
@@ -808,7 +783,7 @@ await t('faint text stays fainter than normal text in every theme', 'text', asyn
   writeFileSync(join(ext, 'colors.toml'), `accent = "#50a050"\nbackground = "#0f191c"\nforeground = "#8aa88a"\nlight_foreground = "#789078"\ndark_foreground = "#ffd700"\nlighter_background = "#1a282c"\n`);
   await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
   const bg = await cs('body', 'backgroundColor'), [a, b] = [ctr(await cs('#strong', 'color'), bg), ctr(await cs('#dim', 'color'), bg)];
-  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  nord(); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
   return [bg === 'rgb(15, 25, 28)' && b <= a, `normal ${a.toFixed(1)}:1, faint ${b.toFixed(1)}:1`];
 });
 
@@ -820,7 +795,7 @@ const popup = async (url, dark = true) => {
   await send('Page.navigate', { url: `chrome-extension://${id}/popup.html` }); await sleep(800);
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: result.identifier });
 };
-const flip = async (sel) => { const [x, y] = await mid(sel); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(300); };
+const flip = async (sel) => { const [x, y] = await mid(sel); await click(x, y); await sleep(300); };
 const saved = () => worker(`chrome.storage.local.get(['disabled', 'crossIcons']).then((s) => JSON.stringify([s.disabled || [], !!s.crossIcons]))`);
 await t('popup: turns the theme off and on for the site', 'text', async () => {
   await worker(`chrome.storage.local.set({disabled:['other.example'],crossIcons:false})`);
@@ -850,7 +825,7 @@ await t('popup: works while the page is busy', 'text', async () => {
 await t('popup: small text is readable in every theme', 'text', async () => {
   writeFileSync(join(ext, 'colors.toml'), `background = "#181818"\nforeground = "#e4e4ef"\nlight_foreground = "#303540"\naccent = "#ffdd33"\n`);
   await popup('https://site.example/'); const v = ctr(await cs('small', 'color'), await cs('body', 'backgroundColor'));
-  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); return [v >= 4.5, `${v.toFixed(1)}:1`];
+  nord(); return [v >= 4.5, `${v.toFixed(1)}:1`];
 });
 await t('toolbar icon loses its grey when the site is turned on elsewhere', 'text', async () => {
   const title = () => worker(`chrome.tabs.query({}).then((ts) => chrome.action.getTitle({ tabId: ts[0].id }))`), host = new URL(base).host;
@@ -877,6 +852,6 @@ await t('an open tab stays themed after the extension is reloaded', 'latecss', a
   return [was !== 'rgb(255, 255, 255)' && v.every((c) => c !== 'rgb(255, 251, 230)' && c !== 'rgba(0, 0, 0, 0)'), `page ${was}, ${v.join(' / ')}`];
 });
 
-page.ws.close(); server.close(); browser.kill();
+page.ws.close(); server.close();
 console.log(failed ? `${failed} FAILED` : 'all passed');
 process.exit(failed ? 1 : 0);

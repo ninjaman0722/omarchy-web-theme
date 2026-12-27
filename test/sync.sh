@@ -16,7 +16,7 @@ state() { (cd "$1" && find . -printf '%p %y %l %i %T@\n' | sort; find . -type f 
 
 fresh; run; rc=$?
 ok "fresh install" '[ $rc = 0 ] && cmp -s "$S/content.js" "$D/content.js" && cmp -s "$S/browser-manifest.json" "$D/manifest.json" && [ "$(cat "$D/colors.toml")" = palette ]'
-ok "popup and icons come along" 'for f in popup.html popup.js icon-16.png icon-128.png; do cmp -s "$S/$f" "$D/$f" || exit 1; done'
+ok "popup and icons come along" '(for f in popup.html popup.js icon-16.png icon-128.png; do cmp -s "$S/$f" "$D/$f" || exit 1; done)'
 ok "no temp files left" '[ -z "$(find "$D" -name "*tmp*")" ]'
 a=$(state "$D"); run; rc=$?
 ok "second run changes nothing" '[ $rc = 0 ] && [ "$a" = "$(state "$D")" ]'

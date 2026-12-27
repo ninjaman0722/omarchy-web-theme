@@ -21,10 +21,9 @@ fresh() {
 # Without the real Chrome, if this machine has it.
 mkdir "$T/tools"; for c in sh id stat awk readlink mktemp cp mv rm grep sleep cat jq; do ln -s "$(command -v $c)" "$T/tools/$c"; done
 add() { e=$(PATH="$T/bin:$T/tools" sh "$script" add "$E" "$C" 2>&1); rc=$?; }
-remove() { e=$(PATH="$T/bin:$T/tools:$T/jq" WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
+remove() { e=$(PATH="$T/bin:$T/tools" WEB_THEME_WAIT=0 sh "$script" remove "$E" "$C" "$G" 2>&1); rc=$?; }
 conf() { printf '%s\n' '# my flags' '--ozone-platform=wayland' "$1" '--no-default-browser-check'; }
 
-mkdir "$T/jq"; ln -s "$(command -v jq)" "$T/jq/jq"
 fresh; conf '--load-extension=/a/one,/a/two' > "$F"; cp "$F" "$H/before"; cp "$F" "$C/brave-origin-flags.conf"; add
 ok "added to the end of the line, nothing else changed" '[ $rc = 0 ] && conf "--load-extension=/a/one,/a/two,$E" | cmp -s - "$F" && cmp -s "$F" "$C/brave-origin-flags.conf"'
 ok "one notification, naming the browsers" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium and Brave Origin windows, web apps too, then open the browser again." ]'
@@ -104,7 +103,7 @@ rm "$T/bin/omarchy-cmd-default-browser" "$T/bin/google-chrome-stable"
 for b in brave vivaldi-stable helium-browser; do printf '#!/bin/sh\n' > "$T/bin/$b"; chmod +x "$T/bin/$b"; done
 V=vivaldi-stable.conf; U=helium-browser-flags.conf
 fresh; conf '--load-extension=/a/one' > "$F"; cp "$F" "$C/brave-origin-flags.conf"; add
-ok "installed browsers without a flags file get one" 'for x in brave-flags.conf $V $U; do [ "$(cat "$C/$x")" = "--load-extension=$E" ] || exit 1; done'
+ok "installed browsers without a flags file get one" '(for x in brave-flags.conf $V $U; do [ "$(cat "$C/$x")" = "--load-extension=$E" ] || exit 1; done)'
 ok "one notification names them all" '[ "$(cat "$NOTES")" = "Web Theme is installed To see it, close all Chromium, Brave, Brave Origin, Vivaldi and Helium windows, web apps too, then open the browser again." ]'
 echo --mute-audio >> "$C/$U"; rmdir "$G"; remove
 ok "removing deletes the files we made, unless something was added" '[ ! -e "$C/brave-flags.conf" ] && [ ! -e "$C/$V" ] && [ "$(cat "$C/$U")" = --mute-audio ] && [ -e "$F" ]'
