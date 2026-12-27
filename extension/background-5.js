@@ -6,7 +6,7 @@
 // and the per-site on/off list to content scripts, and draws the toolbar icon.
 // The settings themselves are changed in popup.js.
 
-importScripts('palette-2.js');
+self.importScripts?.('palette-2.js'); // Firefox gets it from its manifest instead
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // A visible page asks whether its palette is still current. If not, all of

@@ -13,8 +13,12 @@ const OLD_NAMES = {
 
 // The theme file's text, for the toolbar icon and the popup. '' if it can't be
 // read: content.js treats an empty palette as "do nothing".
-const readPalette = () => fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' })
-  .then((r) => (r.ok ? r.text() : '')).catch(() => '');
+// Firefox add-ons can't read a file outside their package, so there it comes from
+// firefox-host.sh. One answer serves everyone who asks within half a second.
+let asked = null;
+const readPalette = () => (chrome.runtime.sendNativeMessage && chrome.runtime.getBrowserInfo
+  ? asked ||= chrome.runtime.sendNativeMessage('omarchy_web_theme', 0).finally(() => setTimeout(() => { asked = null; }, 500))
+  : fetch(chrome.runtime.getURL('colors.toml'), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))).catch(() => '');
 
 // { background: '#1a1b26', ... }, or null for an empty or half-written file.
 function themeColors(toml) {

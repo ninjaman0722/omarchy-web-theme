@@ -10,6 +10,10 @@
 (() => {
   if (window.__omarchyWebTheme) return;
   window.__omarchyWebTheme = true;
+  // Firefox runs a new copy in open tabs after an update. It can't see that mark,
+  // but it has to drop the old copy's rules.
+  const old = document.adoptedStyleSheets.filter((s) => s.cssRules[0]?.name === 'owt');
+  if (old.length) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !old.includes(s));
 
   // ---------- color math ----------
 
@@ -471,7 +475,7 @@
             return loadNext();
           }
           if (ok) measure(e, img, true);
-          else if (cross && err instanceof TypeError) refused.add(host); // not a missing or big file
+          else if (cross && err?.name === 'TypeError') refused.add(host); // not a missing or big file
           finish();
         };
         const timer = setTimeout(() => { done(false); stop.abort(); img.src = ''; }, 10000);
@@ -495,13 +499,14 @@
       ...(cross ? { mode: 'cors', credentials: 'omit' } : { mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'only-if-cached' }),
     });
     if (!r.ok || +r.headers.get('content-length') > FILE_MAX) { r.body?.cancel(); throw Error('no image'); }
-    // The stated size can be missing or wrong. Leaving the loop ends the download.
+    // The stated size can be missing or wrong.
     const parts = [];
     let bytes = 0;
-    for await (const part of r.body) {
-      bytes += part.length;
-      if (bytes > FILE_MAX) throw Error('too large');
-      parts.push(part);
+    const reader = r.body.getReader(); // Firefox has no for-await here
+    for (let part; !(part = await reader.read()).done;) {
+      bytes += part.value.length;
+      if (bytes > FILE_MAX) { reader.cancel(); throw Error('too large'); }
+      parts.push(part.value);
     }
     const blob = new Blob(parts, { type: r.headers.get('content-type') || '' });
     return new Promise((ok, no) => {
@@ -537,6 +542,19 @@
     } catch {} // not ours to read
   }
 
+  // An SVG without a size of its own says it's 300 wide or 150 high. Firefox then
+  // draws it in the middle of 300x150, and all of that would be squeezed in.
+  function drawWhole(x, e, img, w, h) {
+    const { naturalWidth: nw, naturalHeight: nh } = img;
+    if (e.svg && (nw === 300 && nh < 150 || nh === 150 && nw < 300)) {
+      const c = new OffscreenCanvas(300, 150).getContext('2d', { willReadFrequently: true });
+      c.drawImage(img, 0, 0);
+      const outside = nh < 150 ? [0, nh, 300, 150 - nh] : [nw, 0, 300 - nw, 150];
+      if (c.getImageData(...outside).data.some((v, i) => i % 4 === 3 && v)) return x.drawImage(img, (300 - nw) / 2, (150 - nh) / 2, nw, nh, 0, 0, w, h);
+    }
+    x.drawImage(img, 0, 0, w, h);
+  }
+
   // Sets e.ink, the tone to repaint, if this part of an image is an icon or
   // logo. Returns false if it's (nearly) without see-through parts.
   function judge(e, img, part) {
@@ -547,7 +565,7 @@
     const x = new OffscreenCanvas(sw, sh).getContext('2d', { willReadFrequently: true });
     // A 2x <img> gives its size in CSS pixels, but is cut in its file's pixels.
     if (part) x.drawImage(img, left, top, w, h, 0, 0, sw, sh);
-    else x.drawImage(img, 0, 0, sw, sh);
+    else drawWhole(x, e, img, sw, sh);
     const d = x.getImageData(0, 0, sw, sh).data;
     let clearPx = 0;
     const all = [], grey = [], faint = [];
@@ -649,7 +667,7 @@
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
     const x = cv.getContext('2d');
-    x.drawImage(img, 0, 0, cv.width, cv.height);
+    drawWhole(x, e, img, cv.width, cv.height);
     const [left, top, w, h] = e.part ? e.part.map((v) => Math.round(v * k)) : [0, 0, cv.width, cv.height];
     if (e.mixed) {
       const id = x.getImageData(left, top, w, h), d = id.data;
@@ -1089,7 +1107,8 @@
   // user's document (mail, posts, wiki pages), and editors like ProseMirror
   // redraw nodes whose attributes change, which we'd restyle, forever.
   // Once the extension is turned off or updated, chrome.dom throws in open tabs.
-  const shadowOf = (n) => n.shadowRoot || (SHADOW_HOST.test(n.localName) && chrome.runtime?.id && chrome.dom?.openOrClosedShadowRoot(n)) || null;
+  const shadowOf = (n) => n.shadowRoot || (SHADOW_HOST.test(n.localName)
+    && (n.openOrClosedShadowRoot /* Firefox */ || (chrome.runtime?.id && chrome.dom?.openOrClosedShadowRoot(n)))) || null;
   const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
   function inEditor(n) {
     if (up(n)?.isContentEditable) return true;
@@ -1918,7 +1937,7 @@
     const timer = setInterval(() => {
       if (!chrome.runtime?.id) return clearInterval(timer);
       if (!document.hidden && !off) chrome.runtime.sendMessage({ type: 'owt-check', toml: lastToml }).catch(() => {});
-    }, 250);
+    }, chrome.dom ? 250 : 1000); // Firefox starts a program for it, see readPalette
   }
 
   // Only HTML pages: standalone SVG/XML documents are images, leave them be.
