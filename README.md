@@ -17,7 +17,7 @@ omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
 
 Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave, Brave Origin, Vivaldi and Helium**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
-Pages you can see follow a theme switch within about two seconds. Other tabs follow when you open them.
+Pages you can see follow a theme switch right away, usually in under half a second. Other tabs follow when you open them.
 
 Themes you made or installed yourself work too, including older ones that name their colors `color0` to `color15`.
 

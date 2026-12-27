@@ -1922,7 +1922,7 @@
     const timer = setInterval(() => {
       if (!chrome.runtime?.id) return clearInterval(timer);
       if (!document.hidden && !off) chrome.runtime.sendMessage({ type: 'owt-check', toml: lastToml }).catch(() => {});
-    }, 2000);
+    }, 250);
   }
 
   // Only HTML pages: standalone SVG/XML documents are images, leave them be.
