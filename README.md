@@ -102,6 +102,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 - Some icons and logos keep their colors: ones with several colors, ones the browser won't let the extension read, and ones from other servers unless you turn that on (see [Use](#use)). Very icon-heavy pages can reach a limit, after which the rest keep theirs. In Helium, so do larger logos and shared icon files: its fingerprinting protection makes the recolored copies too big.
 - If a script changes colors without touching the page's elements, the new color can show untouched, or not at all, until you move the mouse over it.
 - When hovering or changing one element recolors another, that can be missed if the site loads its CSS from another domain, or if the two sit next to each other.
+- In Firefox and Zen, text selected with **Select All** from the right-click menu, or inside some web components, can bring a few theme colors along when you paste it with a middle click. Ctrl+A, selecting with the mouse, and normal copy and paste don't.
 - Very large pages (YouTube, Amazon) take more processor time to load.
 - Rarely, a site that reads its own colors, waits for a color fade to finish, or redraws itself on every change can misbehave or slow down. Turn the theme off for that site with the toolbar button.
 

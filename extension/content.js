@@ -549,6 +549,12 @@
   // draws it in the middle of 300x150, and all of that would be squeezed in.
   function drawWhole(x, e, img, w, h) {
     const { naturalWidth: nw, naturalHeight: nh } = img;
+    // Without a size and not wider than 2:1, Firefox reports 300 wide, but draws
+    // it at 150 high and stretches that: take the drawing's own strip.
+    if (!chrome.dom && e.svg && nw === 300 && nh > 150 && sizeless(img.src)) {
+      const sw = 150 * nw / nh;
+      return x.drawImage(img, (300 - sw) / 2, 0, sw, 150, 0, 0, w, h);
+    }
     if (e.svg && (nw === 300 && nh < 150 || nh === 150 && nw < 300)) {
       const c = new OffscreenCanvas(300, 150).getContext('2d', { willReadFrequently: true });
       c.drawImage(img, 0, 0);
@@ -556,6 +562,15 @@
       if (c.getImageData(...outside).data.some((v, i) => i % 4 === 3 && v)) return x.drawImage(img, (300 - nw) / 2, (150 - nh) / 2, nw, nh, 0, 0, w, h);
     }
     x.drawImage(img, 0, 0, w, h);
+  }
+
+  function sizeless(src) {
+    try {
+      const [head, body] = src.split(/,(.*)/s);
+      const text = head.endsWith(';base64') ? atob(body) : decodeURIComponent(body);
+      const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+      return ['width', 'height'].every((a) => !/^\s*[\d.]+(px)?\s*$/.test(svg.getAttribute(a) || ''));
+    } catch { return false; } // the page's own <img>, not a data: URL
   }
 
   // Sets e.ink, the tone to repaint, if this part of an image is an icon or
@@ -757,6 +772,9 @@
     if (!e) return null;
     // Repeated images are patterns, unless there's only room for one.
     if (!/no-repeat/.test(cs.backgroundRepeat) && (w > e.img.naturalWidth * 1.5 || h > e.img.naturalHeight * 1.5)) return null;
+    // A repainted copy has a size of its own, so one without can't stand in
+    // where the background's size is left to the image.
+    if (e.svg && /^auto/.test(oneValue(cs.backgroundSize)) && sizeless(e.img.src)) return null;
     const part = shownPart(cs, e.img, density);
     // All in one color: repaint the whole file, so that an animation going
     // through its icons never shows an old color.
@@ -1551,7 +1569,7 @@
       if (el.localName === 'img' && el.style.content.includes('data:')) el.style.removeProperty('content');
       if (el.getAttribute('style') === '') el.removeAttribute('style');
     }
-    if (!off) e.dataTransfer.setData('text/html', body.innerHTML);
+    if (!off) (e.dataTransfer.wrappedJSObject || e.dataTransfer).setData('text/html', body.innerHTML);
   }
 
   // The browser compares pasted or dropped text with the colors around it, and
@@ -1583,7 +1601,24 @@
     bareAround(el);
   }
 
+  // Firefox on Linux fills the middle-click clipboard with a selection's HTML as
+  // it's made, without any event. So take inline colors off first: the mouseup
+  // comes just before a selection is copied, the keydown before keys make one.
+  function onSelect(e) {
+    let top = document.documentElement;
+    if (e.type === 'mouseup') {
+      const sel = getSelection();
+      if (!sel.rangeCount || sel.isCollapsed) return;
+      top = sel.getRangeAt(0).commonAncestorContainer;
+      if (top.nodeType !== 1) top = top.parentElement;
+    } else if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') && !(e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key))) return;
+    if (!top) return;
+    const els = [...chain(top), ...top.querySelectorAll('[style]')].filter((n) => applied.has(n));
+    if (els.length) bare(els);
+  }
+
   function watchStates() {
+    if (!chrome.dom) for (const type of ['mouseup', 'keydown']) document.addEventListener(type, onSelect, true);
     listen(document);
     for (const type of ['pointerdown', 'click', 'keydown']) document.addEventListener(type, onCommand, true);
     for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'dragend']) document.addEventListener(type, onPress, { capture: true, passive: true });
