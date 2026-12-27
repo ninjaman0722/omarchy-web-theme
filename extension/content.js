@@ -410,7 +410,7 @@
   const refused = new Set();  // servers that don't let us read their images
   const queue = [];           // loads waiting for their turn
   let loading = 0;
-  let iconBytes = 0;
+  let iconBytes = 0, fileBytes = 0; // in all, and the files' part
   let crossIcons = false;
   let noDataImages = false;   // the page's security policy forbids them
 
@@ -514,12 +514,14 @@
 
   function measure(e, img, keep) {
     const { naturalWidth: w, naturalHeight: h } = img, cost = w * h * 4 + img.src.length;
-    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || (keep && iconBytes + cost > ICON_BYTES)) return;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA 
+      || (keep && (iconBytes + cost > ICON_BYTES || fileBytes + cost > ICON_BYTES * 0.75))) return; // leaves room for the copies
     try {
       const seeThrough = judge(e, img);
       if (!keep || !seeThrough) return; // the page's own element is drawn from
       e.img = img; // also without a tone: it can hold several icons, see cutOut
       iconBytes += cost;
+      fileBytes += cost;
     } catch {} // not ours to read
   }
 
@@ -1530,7 +1532,7 @@
     for (const el of body.querySelectorAll('[style], [data-owt]')) {
       el.removeAttribute('data-owt');
       for (const p of [...el.style]) if (COLOR_PROP.test(p) && (!ours || ours.has(el.style.getPropertyValue(p)))) el.style.removeProperty(p);
-      if (el.localName === 'img' && el.style.filter === 'invert(1)') el.style.removeProperty('filter'); // our logo inversion
+      if (el.style.getPropertyPriority('filter') && /^invert\(1\)( hue-rotate\(180deg\))?$/.test(el.style.filter)) el.style.removeProperty('filter'); // ours, on logos and icons
       if (el.localName === 'img' && el.style.content.includes('data:')) el.style.removeProperty('content');
       if (el.getAttribute('style') === '') el.removeAttribute('style');
     }
