@@ -173,6 +173,8 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   early: `<style>.k{background:#fffbe6}</style><body style="${L}"><script>setTimeout(()=>{document.documentElement.className='x'},120);setTimeout(()=>{const d=document.createElement('div');d.className='k';d.textContent='new';document.body.append(d);setTimeout(()=>{window.seen=getComputedStyle(d).backgroundColor},60)},180)</script>`,
   bigsheet: `<style>i{float:left;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512"><pattern id="p" width="16" height="16" patternUnits="userSpaceOnUse"><path fill="#222" d="M3 3h10v4h-6v6h-4z"/></pattern><path fill="url(#p)" d="M0 0h1024v448h-1024z"/><path fill="#d02020" d="M0 460h1024v20h-1024z"/></svg>')}") no-repeat}</style><body style="${L}">${Array.from({ length: 100 }, (_, i) => `<i style="background-position:-${i % 60 * 16}px -${Math.floor(i / 60) * 16}px"></i>`).join('')}`,
   fatfiles: `<body style="${L}">${Array.from({ length: 150 }, (_, i) => `<i style='display:inline-block;width:20px;height:20px;background:url("/fat${i}.svg") no-repeat'></i>`).join('')}`,
+  diff: `<style>.k{color:#ff7b72}</style><body style="background:#0d1117;color:#f0f6fc"><p id=del style="background:rgba(248,81,73,.1)">- <b id=w style="background:rgba(248,81,73,.4)">old</b> <i class=k id=k>if</i></p><p id=deln style="background:rgba(248,81,73,.3)">21</p><p id=add style="background:rgba(46,160,67,.15)">+ new</p><p id=addn style="background:rgba(63,185,80,.3)">22</p><p id=thumb style="background:rgba(60,90,200,.3)">thumbnail</p>`,
+  difflight: `<body style="${L}"><p id=del style="background:#ffebe9">- old</p><p id=deln style="background:#ffcecb">21</p><p id=add style="background:#dafbe1">+ new</p><p id=addn style="background:#aceebb">22</p><p id=thumb style="background:#ddf4ff">note</p>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0, endless = 0; // MB sent
@@ -723,6 +725,15 @@ await t('a form field named parentElement does not hang the page', 'text', async
   const v = await Promise.race([go('parentname').then(() => cs('#p', 'backgroundColor')), sleep(8000).then(() => 'hangs')]);
   if (v === 'hangs') { console.log('FAIL  the tab hangs, stopping'); browser.kill(); process.exit(1); }
   return [v !== 'rgb(246, 248, 250)', v];
+});
+
+for (const page of ['diff', 'difflight']) await t(`${page}: removed lines are reddish, added ones greenish, readable`, page, async () => {
+  const over = (s, u) => { const [r, g, b, a = 1] = s.match(/[\d.]+/g).map(Number); return [r, g, b].map((v, i) => Math.round(v * a + u[i] * (1 - a))); };
+  const bg = [46, 52, 64], v = {}; for (const id of ['del', 'deln', 'add', 'addn', 'thumb']) v[id] = over(await cs('#' + id, 'backgroundColor'), bg);
+  const lean = (c, i) => (c[i] - bg[i]) - (c[2 - 2 * (i === 2)] - bg[2 - 2 * (i === 2)]), red = (c) => c[0] - bg[0] - (c[1] - bg[1]), text = [];
+  for (const id of ['del', 'deln', 'add', 'addn']) text.push(ctr(await cs('#' + id, 'color'), `rgb(${v[id]})`));
+  if (page === 'diff') { const w = over(await cs('#w', 'backgroundColor'), v.del); text.push(ctr(await cs('#w', 'color'), `rgb(${w})`), ctr(await cs('#k', 'color'), `rgb(${v.del})`)); if (red(w) <= red(v.del)) text.push(0); }
+  return [red(v.del) > 8 && red(v.deln) > red(v.del) && lean(v.add, 1) > 5 && lean(v.addn, 1) > lean(v.add, 1) && red(v.add) < 0 && Math.abs(red(v.thumb)) < 12 && Math.min(...text) >= 3, `${JSON.stringify(v)} lowest contrast ${Math.min(...text).toFixed(1)}`];
 });
 
 // Community themes: older names for the colors, and a selection color meant for dark text.

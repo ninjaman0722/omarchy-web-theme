@@ -353,6 +353,23 @@
   // cards, menu buttons), which shouldn't light up as palette accents.
   const TRANSLUCENT = 0.6;
 
+  // Except red and green, see-through or pale: those say removed/added (diffs)
+  // or failed/passed. Returns how strongly to tint, or 0.
+  function signal(c) {
+    const { h, l } = hsl(c), chroma = (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)) / 255;
+    if (!(h < 12 || h > 345 || (h > 100 && h < 160))) return 0;
+    if (c.a < TRANSLUCENT ? chroma < 0.3 : c.a < 1 || l < 0.78 || chroma < 0.05) return 0;
+    return Math.min(0.4, Math.max(0.15, c.a < 1 ? c.a : chroma * 1.5));
+  }
+
+  // What to write for a background, given what's behind it.
+  function mapLayer(c, parent, state = (x) => x) {
+    const flat = over(c, parent.orig), t = signal(c);
+    if (!t) return surfaceOut(state(mapSurface(flat, parent, c.a < TRANSLUCENT)), c.a, flat, parent.mapped);
+    const hue = state(nearestHue(c));
+    return c.a < 1 ? { ...hue, a: t } : mix(parent.mapped, hue, t);
+  }
+
   // Canvas pixels can't be recolored. Ambient glows (YouTube's ambient mode)
   // are a tiny bitmap stretched many times over and filled with the site's
   // own background color around the glow, which shows up as a black block
@@ -821,8 +838,7 @@
       writes.push(['background-color', css(mapFg(bg, parent.orig, parent.mapped), bg.a)]);
     } else if (bg) {
       const flat = over(bg, parent.orig);
-      const mapped = stateful(el, 'bg', cs.backgroundColor, mapSurface(flat, parent, bg.a < TRANSLUCENT));
-      const o = surfaceOut(mapped, bg.a, flat, parent.mapped);
+      const o = mapLayer(bg, parent, (x) => stateful(el, 'bg', cs.backgroundColor, x));
       writes.push(['background-color', css(o)]);
       eff = { orig: flat, mapped: over(o, parent.mapped) };
     }
@@ -873,7 +889,7 @@
         w.push(['background-color', css(mapFg(pbg, eff.orig, eff.mapped), pbg.a)]);
       } else if (pbg) {
         const flat = over(pbg, eff.orig);
-        const o = surfaceOut(mapSurface(flat, eff, pbg.a < TRANSLUCENT), pbg.a, flat, eff.mapped);
+        const o = mapLayer(pbg, eff);
         w.push(['background-color', css(o)]);
         peff = { orig: flat, mapped: over(o, eff.mapped) };
       }
