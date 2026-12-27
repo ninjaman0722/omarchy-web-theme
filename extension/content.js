@@ -231,7 +231,7 @@
   const applied = new WeakMap(); // el -> [[prop, original inline value, original priority, value we wrote]]
   const effBg = new WeakMap();   // el -> {orig, mapped}: what's painted behind its text
   const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'HEAD', 'TITLE', 'NOSCRIPT', 'TEMPLATE',
-    'IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'SOURCE', 'IFRAME', 'OBJECT', 'EMBED', 'BR', 'WBR']);
+    'VIDEO', 'PICTURE', 'SOURCE', 'IFRAME', 'OBJECT', 'EMBED', 'BR', 'WBR']);
   const SVG_SHAPES = new Set(['path', 'circle', 'rect', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan', 'use', 'g', 'svg']);
   const BORDERS = [['border-top-color', 'borderTopWidth', 'borderTopColor'], ['border-right-color', 'borderRightWidth', 'borderRightColor'], ['border-bottom-color', 'borderBottomWidth', 'borderBottomColor'], ['border-left-color', 'borderLeftWidth', 'borderLeftColor']];
 
@@ -1006,7 +1006,7 @@
   // Selectors that set a color with !important inside a cascade layer.
   let beatsUs = new WeakMap(); // document or shadow root -> those, as one selector
   const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet);
-  const selectorsOf = (r) => r.selectorText.split(/,(?![^(]*\))/).map((sel) => sel.replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*');
+  const selectorsOf = (r) => r.selectorText.includes('&') ? [] : r.selectorText.split(/,(?![^(]*\))/).map((sel) => sel.replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*');
   // What `read` finds in each stylesheet. Files are read once. Scripts add rules
   // to the page's own <style>s, also inside a layer where it doesn't show in the
   // count, so those are read again.
@@ -1098,6 +1098,8 @@
     return false;
   }
 
+  // Components whose script hasn't run. It gives them a shadow root without any mutation.
+  const undefinedYet = new Set();
   function collect(root, els, seen) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     for (let n = root.nodeType === 1 ? root : walker.nextNode(); n; n = walker.nextNode()) {
@@ -1115,6 +1117,7 @@
         editors.add(n); editorsDirty = true;
       }
       const sr = shadowOf(n);
+      if (!sr && n.localName.includes('-') && undefinedYet.size < 1000 && !n.matches(':defined')) undefinedYet.add(n);
       if (sr) {
         adopt(sr);
         watchRoot(sr);
@@ -1149,7 +1152,7 @@
           rule = '';
           if (bg || col !== own) {
             const flat = bg ? over(bg, eff.orig) : eff.orig;
-            const mapped = bg ? mapSurface(flat, eff) : eff.mapped;
+            const mapped = bg ? over(mapLayer(bg, eff), eff.mapped) : eff.mapped;
             const fg = col === own ? siteVals.get(ed)?.color || col : col;
             rule = `color: ${css(mapFg(parse(fg) || P.fg, flat, mapped), 1)};${bg ? ` background-color: ${css(mapped, 1)};` : ''}`;
           }
@@ -1185,6 +1188,7 @@
     + 'grid-template-columns, grid-template-rows, font-size, font-weight, line-height, letter-spacing, border-width, border-radius, outline-width, outline-offset, '
     + 'clip-path, backdrop-filter, stroke-width, stroke-dasharray, stroke-dashoffset, background-position, background-size, object-position, z-index, d, r';
   function pauseTransitions(els) {
+    onMutations(observer.takeRecords()); // we may be inside a script of the page that just changed something
     const paused = [];
     for (const el of els) {
       const cs = getComputedStyle(el);
@@ -1225,8 +1229,14 @@
     adopt(document); // the page may have replaced its stylesheet list
     const els = [];
     const seen = new Set();
-    for (const r of roots) if (r.isConnected) collect(r, els, seen);
-    for (const s of singles) {
+    // Outer ones first: what's inside is judged against the background around it.
+    const jobs = [...roots.map((el) => [el, true]), ...singles.map((el) => [el, false])];
+    if (roots.length && singles.length) {
+      const depth = new Map(jobs.map(([el]) => [el, chain(el).length]));
+      jobs.sort(([a], [b]) => depth.get(a) - depth.get(b));
+    }
+    for (const [s, tree] of jobs) {
+      if (tree) { if (s.isConnected) collect(s, els, seen); continue; }
       if (inEditor(s)) editorsDirty = true;
       if (s.isConnected && !seen.has(s) && s.style?.setProperty && !inEditor(s)) {
         seen.add(s);
@@ -1234,7 +1244,6 @@
       }
     }
     const resume = pauseTransitions(els);
-    held.clear();
     els.forEach(still ? hold : clear);
     if (full) {
       detectBase();
@@ -1247,6 +1256,7 @@
     stateMode = still;
     for (const el of els) plan(el, out);
     undecided.clear();
+    held.clear();
     stateMode = false;
     const modes = out.map(([el]) => styleMode(el));
     for (const [i, [el, writes, pseudo]] of out.entries()) {
@@ -1284,7 +1294,7 @@
     let out, hover;
     const visit = (rules) => {
       for (const r of rules) {
-        if (r.selectorText && !r.selectorText.includes('&')) {
+        if (r.selectorText) {
           for (const sel of selectorsOf(r)) {
             const related = /[+~](?!=)|:has\(/.test(sel.replace(/:nth-[\w-]+\([^)]*\)/g, ''));
             // `.list:hover .title`: [what is hovered, what that recolors]
@@ -1396,7 +1406,7 @@
   function setHovered(next) {
     const was = hovered;
     hovered = new Set(next);
-    hovered.symmetricDifference(was).forEach(stateRoot);
+    for (const n of hovered.symmetricDifference(was)) if (n.isConnected) stateRoot(n);
   }
 
   const onPointer = (e) => setHovered(chain(e.composedPath()[0]));
@@ -1625,7 +1635,7 @@
 
   // ---------- watching for changes ----------
 
-  let observer = null;
+  let observer = null, onMutations;
   let pendingFull = false;
   let pendingTrees = new Set();
   let pendingSingles = new Set();
@@ -1760,7 +1770,7 @@
       if (document.readyState !== 'loading') return cssChanged();
       sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
     }, { once: true });
-    observer = new MutationObserver((records) => {
+    observer = new MutationObserver(onMutations = (records) => {
       for (const r of records) {
         if (r.type === 'childList') {
           // New CSS (a lazy-loaded stylesheet, CSS-in-JS adding rules) can
@@ -1786,7 +1796,7 @@
         const t = r.target;
         const name = r.attributeName;
         if (IGNORED_ATTRS.test(name)) continue;
-        if (SKIP.has(t.tagName)) continue; // images, video etc. are never recolored
+        if (SKIP.has(t.tagName)) continue; // never recolored
         if (t instanceof SVGElement && !SVG_COLOR_ATTRS.has(name)) continue;
         const styleChange = name === 'style' ? styleChangeMatters(r.oldValue, t.getAttribute('style')) : null;
         if (styleChange === false) continue;
@@ -1820,10 +1830,15 @@
     setInterval(() => {
       if (off || document.hidden) return;
       adopt(document);
+      for (const el of undefinedYet) {
+        if (el.isConnected && !el.matches(':defined')) continue;
+        undefinedYet.delete(el);
+        if (el.isConnected) schedule(el);
+      }
       for (const ref of shadowRefs) {
         const root = ref.deref();
         if (!root) shadowRefs.delete(ref);
-        else if (root.ownerDocument === document && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { beatsUs.delete(root); adopt(root); schedule(root.host); }
+        else if (root.ownerDocument === document && root.host.isConnected && !root.adoptedStyleSheets.includes(sheet)) { beatsUs.delete(root); hoverRules.delete(root); adopt(root); schedule(root.host); }
       }
     }, 1000);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => schedule(null, 'full'));
@@ -1834,11 +1849,12 @@
   let lastToml = '';
   function switchTheme(toml) {
     const next = toml !== lastToml && buildPalette(toml);
-    if (!next) return;
+    if (!next) return false;
     lastToml = toml;
     P = next;
     icons.forEach(dropPainted); // never used again
     fullPass();
+    return true;
   }
 
   // In an iframe, follow the on/off setting of the site in the address bar.
@@ -1863,9 +1879,8 @@
           highlightNames.forEach((n) => CSS.highlights.delete(n));
         }
         off = !r.enabled;
-        if (!off) fullPass();
-      }
-      if (!off) switchTheme(r.toml);
+        if (!off && !switchTheme(r.toml)) fullPass();
+      } else if (!off) switchTheme(r.toml);
     });
   }
   function refresh() {

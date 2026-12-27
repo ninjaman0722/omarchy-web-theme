@@ -169,6 +169,13 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   difflight: `<body style="${L}"><p id=del style="background:#ffebe9">- old</p><p id=deln style="background:#ffcecb">21</p><p id=add style="background:#dafbe1">+ new</p><p id=addn style="background:#aceebb">22</p><p id=thumb style="background:#ddf4ff">note</p>`,
   grows: `<style>#g b::before{content:"x";background:linear-gradient(var(--a),#eee,#ccc)}.h{display:none;width:20px;height:20px;background:url("/late.svg") no-repeat}</style><body style="${L}"><i id=s style='display:block;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700"><path fill="#111" d="M0 0h300v600h-300z"/><path fill="#d02020" d="M320 0h250v600h-250z"/></svg>')}") no-repeat'></i><svg id=v width=20 height=20><path id=pp fill="#fff" d="M0 0h9v9z"/></svg><div id=g>${'<b style="--a:0deg">x</b>'.repeat(300)}</div><div id=hid></div>`,
   inview: `<body style="${L}"><p>text</p><iframe id=fr srcdoc="<body style='background:#fff;color:#111'>frame</body>"></iframe></body>`,
+  a5late: `<body style="${L}"><x-late id=a></x-late><script>window.R=null;addEventListener('load',()=>setTimeout(()=>customElements.define('x-late',class extends HTMLElement{constructor(){super();R=this.attachShadow({mode:'closed'});R.innerHTML='<p style="background:#fffbe6">late</p>'}}),1500))</script>`,
+  a5badge: `<style>.g::before{content:"NEW";background:linear-gradient(#ffe08a,#ffd24d)} .e{background:linear-gradient(#ffe08a,#ffd24d)} .c::before{content:"x";border:2px solid} .d{border:2px solid}</style><body style="${L}"><p id=g class=g>a</p><p id=e class=e>b</p><div style="background:#eef0f3"><span id=c class=c>c</span> <span id=d class=d>d</span></div>`,
+  a5toast: `<style>.toast{background:#fffbe6;color:#333}</style><body style="${L}"><button id=b>Copy</button><pre id=code>npm install</pre>${'<div>x</div>'.repeat(500)}<script>b.onclick=()=>{document.body.append(Object.assign(document.createElement('div'),{className:'toast',id:'toast',textContent:'Copied!'}));getSelection().selectAllChildren(code);document.execCommand('copy');getSelection().removeAllRanges()}</script>`,
+  a5gone: `<style>#big:hover .t{color:#cf222e}</style><body style="${L}"><div id=big>${'<span>x</span> '.repeat(450)}<b class=t>t</b></div><p id=after>after</p>`,
+  a5bighover: `<style>#big:hover{background:#fff3cd} #big:hover .t{color:#cf222e}</style><body style="${L}"><div id=big style="color:#555">${'<span>x</span> '.repeat(450)}<b class=t id=t>t</b><i id=n>n</i></div><p id=away style="margin-top:300px">away</p>`,
+  a5swapped: `<body style="${L}"><div id=h></div><script>window.r=h.attachShadow({mode:'open'});r.innerHTML='<div id=big>'+'<span>x</span> '.repeat(450)+'<b class=t>t</b></div>';window.put=(c)=>{const s=new CSSStyleSheet();s.replaceSync(c);r.adoptedStyleSheets=[s]};put('#big{color:#111}')</script>`,
+  a5nestlayer: `<style>@layer base{.only{&:hover{color:#cf222e !important}}}</style><body style="${L}"><p id=plain style="color:#555">plain</p>`,
   windowdrag: `<style>.w{display:inline-block;width:20px;height:20px;overflow:hidden;position:relative}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}.w i::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}</style><body style="${L}"><div id=src style="padding:20px">before some words here <span class=w><i id=ic></i></span> after</div><div id=ed contenteditable style="min-height:80px;border:1px solid">drop here</div>`,
   window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
   samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
@@ -840,6 +847,40 @@ await t('popup: shows its version, on the title\'s line', 'text', async () => {
 });
 await t('popup: nothing to switch on browser pages', 'text', async () => { const v = []; for (const u of ['chrome://extensions/', 'file:///a.html', undefined]) { await popup(u); v.push(await ev(`$('site').disabled && !$('site').checked`)); } return [v.every((x) => x === true), v.join()]; });
 await t('toolbar icon is drawn in the theme\'s colors', 'text', async () => { const v = await worker(`(()=>{const i=icon({accent:'#ff0000',background:'#00ff00'});return [16,32].map(s=>i[s].width+':'+[...i[s].data.slice((s*(s/8|0)+s/2)*4,(s*(s/8|0)+s/2)*4+3)]).join(' ')+' '+(shown.length>0)})()`); return [near(v, '16:255,0,0 32:255,0,0') && v.endsWith('true'), v]; });
+
+// --- 0.5.0: whole-project audit ---
+const text = (sel, ps) => cs(sel, 'color', ps);
+await t('components defined late are themed', 'a5late', async () => { await sleep(3500); const v = await ev(`getComputedStyle(R.querySelector('p')).backgroundColor`); return [v !== 'rgb(255, 251, 230)', v]; });
+await t('a gradient badge reads like a gradient box', 'a5badge', async () => { const v = [await text('#g', '::before'), await text('#e')]; return [v[0] === v[1], v.join(' / ')]; });
+await t("a badge's border in the text color survives a partial pass", 'a5badge', async () => {
+  const look = async () => `${await cs('#c', 'borderTopColor', '::before')} ${await cs('#d', 'borderTopColor')}`, a = await look();
+  await ev(`c.setAttribute('data-z', 1); d.setAttribute('data-z', 1)`); await sleep(300);
+  const b = await look(); return [a === b && a.slice(0, a.length / 2 | 0) === a.slice((a.length / 2 | 0) + 1), `${a} -> ${b}`];
+});
+await t("a message shown by the page's own copy button is themed", 'a5toast', async () => { const [x, y] = await mid('#b'); await move(x, y); await click(x, y); await move(1100, 850); await sleep(600); const v = await cs('#toast', 'backgroundColor'); return [v !== 'rgb(255, 251, 230)', v]; });
+await t('a logo stays light when the page drops our mark', 'a5badge', async () => {
+  await ev(`(async()=>{const i=document.body.appendChild(new Image());i.id='logo';i.src=${blackPng};await i.decode()})()`); await sleep(600);
+  const a = await cs('#logo', 'filter'); await ev(`logo.removeAttribute('data-owt')`); await sleep(600);
+  const b = await cs('#logo', 'filter'); return [a !== 'none' && a === b, `${a} -> ${b}`];
+});
+await t('removing what the mouse is over throws nothing', 'a5gone', async () => {
+  const errors = [], hear = (e) => { const m = JSON.parse(e.data); if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0]); };
+  page.ws.addEventListener('message', hear); await send('Runtime.enable');
+  await move(...await mid('#big')); await ev(`big.remove()`); await move(...await mid('#after')); await move(1100, 850);
+  await send('Runtime.disable'); page.ws.removeEventListener('message', hear);
+  return [!errors.length, errors.join() || 'no errors'];
+});
+await t('hovering a big section shows its hover colors, and they end', 'a5bighover', async () => {
+  const look = async () => [await cs('#big', 'backgroundColor'), await text('#t'), await text('#big'), await text('#n')], a = await look();
+  await move(...await mid('#big')); const b = await look(); await move(...await mid('#away')); const c = await look();
+  return [a[0] !== b[0] && a[1] !== b[1] && a.join() === c.join(), [a, b, c].map((x) => x.join(' ').replaceAll('rgb', '').replaceAll(', ', ',')).join(' -> ')];
+});
+await t('hover rules in a replaced shadow stylesheet count', 'a5swapped', async () => {
+  const at = async () => { await move(...await centerOf(`window.r.getElementById('big')`)); return ev(`getComputedStyle(r.querySelector('.t')).color`); };
+  const a = await at(); await move(1100, 850); await ev(`put('#big{color:#111} #big:hover .t{color:#cf222e}')`); await sleep(1500);
+  const b = await at(); return [a !== b, `${a} -> ${b}`];
+});
+await t('nested rules in a layer leave other elements alone', 'a5nestlayer', async () => { await move(...await mid('#plain')); const v = await ev(`plain.getAttribute('style')`); return [v === 'color:#555', v]; });
 
 // Last, because it cuts the open tab off from the extension, as an update or turning it off does.
 await t('an open tab stays themed after the extension is reloaded', 'latecss', async () => {
