@@ -26,14 +26,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (toml && toml !== stored.toml) chrome.storage.local.set({ toml });
     showIcon(toml);
     // A tab's own icon is reset on navigation, so the top frame asks again.
-    if (sender.tab && sender.frameId === 0 && !enabled) {
-      const tabId = sender.tab.id;
-      chrome.action.setIcon({ tabId, imageData: icon(GREY) }).catch(() => {}); // closed by now
-      chrome.action.setTitle({ tabId, title: 'Omarchy Web Theme (off for this site)' }).catch(() => {});
-    }
+    // Turned on again from another tab: only a tab that is grey gets its own
+    // icon, because that one no longer follows the theme.
+    if (sender.tab && sender.frameId === 0) try {
+      const tabId = sender.tab.id, colors = enabled ? themeColors(toml) : GREY;
+      if (!colors || (enabled && await chrome.action.getTitle({ tabId }) !== OFF)) return;
+      await chrome.action.setIcon({ tabId, imageData: icon(colors) });
+      await chrome.action.setTitle({ tabId, title: enabled ? 'Omarchy Web Theme' : OFF });
+    } catch {} // closed by now
   })();
   return true; // async reply
 });
+
+const OFF = 'Omarchy Web Theme (off for this site)';
 
 // --- the icon: a browser window with lines of text, in the theme's colors ---
 const GREY = { accent: '#8c8c8c', background: '#3c3c3c', green: '#b4b4b4', red: '#b4b4b4', yellow: '#b4b4b4' };
@@ -48,7 +53,7 @@ function icon(colors) {
   return Object.fromEntries([16, 32].map((size) => {
     const x = new OffscreenCanvas(size, size).getContext('2d');
     for (const [color, ...box] of SHAPES[size]) {
-      x.fillStyle = colors[color] || colors.accent;
+      x.fillStyle = colors[color] || colors.accent || colors.foreground;
       x.beginPath();
       x.roundRect(...box);
       x.fill();
@@ -62,7 +67,6 @@ function showIcon(toml) {
   if (!toml || toml === shown) return;
   const colors = themeColors(toml);
   if (!colors) return; // half-written
-  colors.accent ||= colors.foreground;
   shown = toml;
   chrome.action.setIcon({ imageData: icon(colors) });
 }

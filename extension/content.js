@@ -116,6 +116,7 @@
     // Some themes' light_foreground is the stronger of the two: strong text
     // should get whichever stands out more.
     if (contrast(p.fg2, p.bg) > contrast(p.fg, p.bg)) [p.fg, p.fg2] = [p.fg2, p.fg];
+    if (contrast(p.fg3, p.bg) > contrast(p.fg2, p.bg)) p.fg3 = p.fg2;
     // Text has to stay readable on surfaces. Many themes' selection color is
     // meant for dark text on a bright bar instead.
     const surface = (c) => contrast(c, p.fg) >= 3 && Math.abs(lstar(c) - lstar(p.bg)) < 40;
@@ -230,7 +231,7 @@
   const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'HEAD', 'TITLE', 'NOSCRIPT', 'TEMPLATE',
     'IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'SOURCE', 'IFRAME', 'OBJECT', 'EMBED', 'BR', 'WBR']);
   const SVG_SHAPES = new Set(['path', 'circle', 'rect', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'tspan', 'use', 'g', 'svg']);
-  const BORDERS = ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'];
+  const BORDERS = [['border-top-color', 'borderTopWidth', 'borderTopColor'], ['border-right-color', 'borderRightWidth', 'borderRightColor'], ['border-bottom-color', 'borderBottomWidth', 'borderBottomColor'], ['border-left-color', 'borderLeftWidth', 'borderLeftColor']];
 
   // Inherited colors. When only part of the page is redone, an element
   // whose text color is inherited reads the color WE gave its parent, not
@@ -275,7 +276,10 @@
   }
 
   // Parent across shadow DOM boundaries.
-  const up = (n) => n.parentElement || n.parentNode?.host || null;
+  // Asked through the prototype: a form's fields hide its own properties, so
+  // one named parentElement would send us round in circles.
+  const parentOf = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode').get;
+  const up = (n) => { const p = parentOf.call(n); return p?.nodeType === 1 ? p : p?.host || null; };
 
   // Those not inside another one of the set.
   const outermost = (set) => [...set].filter((el) => {
@@ -459,8 +463,15 @@
       ...(cross ? { mode: 'cors', credentials: 'omit' } : { mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'only-if-cached' }),
     });
     if (!r.ok || +r.headers.get('content-length') > FILE_MAX) { r.body?.cancel(); throw Error('no image'); }
-    const blob = await r.blob();
-    if (blob.size > FILE_MAX) throw Error('too large');
+    // The stated size can be missing or wrong. Leaving the loop ends the download.
+    const parts = [];
+    let bytes = 0;
+    for await (const part of r.body) {
+      bytes += part.length;
+      if (bytes > FILE_MAX) throw Error('too large');
+      parts.push(part);
+    }
+    const blob = new Blob(parts, { type: r.headers.get('content-type') || '' });
     return new Promise((ok, no) => {
       const f = new FileReader();
       f.onload = () => ok(f.result);
@@ -530,6 +541,7 @@
     const hue = hsl(ink).h, off = (p) => { const d = Math.abs(hsl(p).h - hue); return Math.min(d, 360 - d) > 40; };
     if (!e.mixed && share < 0.8 && all.filter((p) => isChromatic(p) && off(p)).length > all.length * 0.1) return true;
     if (e.mixed || share >= 0.8 || isChromatic(ink)) e.ink = ink; // navy and red aren't grey
+    e.plain = !e.mixed && (share === 1 || (!share && !all.some(off)));
     return true;
   }
 
@@ -675,7 +687,9 @@
     // Repeated images are patterns, unless there's only room for one.
     if (!/no-repeat/.test(cs.backgroundRepeat) && (w > e.img.naturalWidth * 1.5 || h > e.img.naturalHeight * 1.5)) return null;
     const part = shownPart(cs, e.img, density);
-    const shown = part ? cutOut(e, part) : e;
+    // All in one color: repaint the whole file, so that an animation going
+    // through its icons never shows an old color.
+    const shown = part && !(e.plain && e.ink) ? cutOut(e, part) : e;
     const color = shown?.ink && iconColor(shown.ink, bg);
     const copy = color && repaint(shown, color, density);
     return copy && ['background-image', copy];
@@ -807,7 +821,8 @@
       writes.push(['background-color', css(o)]);
       eff = { orig: flat, mapped: over(o, parent.mapped) };
     }
-    const image = picture(cs);
+    const bgImg = cs.backgroundImage;
+    const image = bgImg === 'none' ? '' : picture(cs);
     if (image.includes('gradient')) {
       writes.push(['background-image', mapGradient(cs.backgroundImage)]);
       // Text sits on the gradient, so judge it against the gradient's
@@ -828,8 +843,9 @@
     }
     effBg.set(el, eff);
 
-    const siteColor = siteValue(el, 'color', cs.color);
-    noteSite(el, 'color', siteColor, cs.color);
+    const csColor = cs.color;
+    const siteColor = siteValue(el, 'color', csColor);
+    noteSite(el, 'color', siteColor, csColor);
     const pseudo = [];
     if (el.localName === 'input' || el.localName === 'textarea') {
       const c = el.placeholder && parse(getComputedStyle(el, '::placeholder').color);
@@ -856,15 +872,18 @@
         w.push(['background-color', css(o)]);
         peff = { orig: flat, mapped: over(o, eff.mapped) };
       }
-      if (picture(pc).includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
-      else { const icon = planIcon(pc, el, peff); if (icon) w.push(icon); }
+      if (pc.backgroundImage !== 'none') {
+        if (picture(pc).includes('gradient')) w.push(['background-image', mapGradient(pc.backgroundImage)]);
+        else { const icon = planIcon(pc, el, peff); if (icon) w.push(icon); }
+      }
       // Inherited pseudo text only needs its own color on its own background.
-      const pColor = pc.color === cs.color ? siteColor : pc.color;
+      const pcColor = pc.color;
+      const pColor = pcColor === csColor ? siteColor : pcColor;
       const pfg = parse(pColor);
-      if (pfg && (pbg || pc.color !== cs.color)) w.push(['color', css(mapFg(pfg, peff.orig, peff.mapped), 1)]);
-      for (const prop of BORDERS) {
-        if (pc[prop.replace('-color', '-width')] === '0px') continue;
-        const c = parse(pc[prop]);
+      if (pfg && (pbg || pcColor !== csColor)) w.push(['color', css(mapFg(pfg, peff.orig, peff.mapped), 1)]);
+      if (pc.borderWidth !== '0px') for (const [prop, wProp, cProp] of BORDERS) {
+        if (pc[wProp] === '0px') continue;
+        const c = parse(pc[cProp]);
         if (c) w.push([prop, css(mapBorder(c, peff.orig, peff.mapped), 1)]);
       }
       if (w.length) pseudo.push([ps, w]);
@@ -877,15 +896,18 @@
     if (onPicture) writes.push(['color', siteColor]);
     else if (fg) writes.push(['color', css(stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), 1)]);
 
-    for (const prop of BORDERS) {
-      if (cs[prop.replace('-color', '-width')] === '0px') continue;
-      const c = parse(cs[prop] === cs.color ? siteColor : cs[prop]);
+    if (cs.borderWidth !== '0px') for (const [prop, wProp, cProp] of BORDERS) {
+      if (cs[wProp] === '0px') continue;
+      const raw = cs[cProp];
+      const c = parse(raw === csColor ? siteColor : raw);
       if (c) writes.push([prop, css(mapBorder(c, eff.orig, eff.mapped), 1)]);
     }
     if (cs.boxShadow !== 'none') writes.push(['box-shadow', mapShadow(cs.boxShadow, eff)]);
     // Focus rings. The browser's own ring (auto) is visible on any color.
-    if (!/^(none|auto)$/.test(cs.outlineStyle) && cs.outlineWidth !== '0px') {
-      const c = parse(cs.outlineColor === cs.color ? siteColor : cs.outlineColor);
+    const os = cs.outlineStyle;
+    if (os !== 'none' && os !== 'auto' && cs.outlineWidth !== '0px') {
+      const oc = cs.outlineColor;
+      const c = parse(oc === csColor ? siteColor : oc);
       // It's drawn outside the element. Strong rings stay strong, faint ones faint.
       const map = c && contrast(over(c, parent.orig), parent.orig) >= 3 ? mapFg : mapBorder;
       if (c) writes.push(['outline-color', css(map(c, parent.orig, parent.mapped), 1)]);
@@ -956,7 +978,7 @@
     for (const s of sheetsOf(root)) {
       try {
         const { length } = s.cssRules;
-        if (layeredIn.get(s)?.[0] === length) continue;
+        if (s.href && layeredIn.get(s)?.[0] === length) continue;
         out = new Set();
         visit(s.cssRules, false);
         layeredIn.set(s, [length, usable(out)]);
@@ -1116,7 +1138,7 @@
     const paused = [];
     for (const el of els) {
       const cs = getComputedStyle(el);
-      if (!/[1-9]/.test(cs.transitionDuration)) continue;
+      if (cs.transitionDuration === '0s' || !/[1-9]/.test(cs.transitionDuration)) continue;
       const img = el.tagName === 'IMG'; // logos are inverted with a filter
       const site = cs.transitionProperty;
       // Same length and order, because durations go by position.
@@ -1203,13 +1225,12 @@
   // `.box:has(.on)`), read from the site's stylesheets. Stylesheets from
   // another domain can't be read, so those changes are missed.
   let relatedRules = null;
-  let hoverRules = null; // see hoverParts
-  let hoverChecked = false;
-  const forgetRules = () => { relatedRules = hoverRules = null; beatsUs = new WeakMap(); };
+  let hoverRules = new WeakMap(); // document or shadow root -> its rules, see hoverParts
+  const forgetRules = () => { relatedRules = null; hoverRules = new WeakMap(); beatsUs = new WeakMap(); };
   // Files are read once. Scripts add rules to the page's own <style>s, also
   // inside a layer where it doesn't show in the count, so those are read again.
   const relatedIn = new WeakMap(); // stylesheet file -> [rule count, its related rules, its hover rules]
-  function readRelated() {
+  function readRelated(from = document) {
     let out, hover;
     const visit = (rules) => {
       for (const r of rules) {
@@ -1229,7 +1250,7 @@
       }
     };
     const related = new Set(), hovers = new Map();
-    for (const s of sheetsOf(document)) {
+    for (const s of sheetsOf(from)) {
       try {
         const { length } = s.cssRules;
         if (!s.href || relatedIn.get(s)?.[0] !== length) {
@@ -1242,19 +1263,17 @@
       for (const sel of a) related.add(sel);
       for (const [sel, pair] of b) hovers.set(sel, pair);
     }
-    relatedRules = [...related];
-    hoverRules = [...hovers.values()];
-    hoverChecked = false;
+    if (from === document) relatedRules = [...related];
+    hoverRules.set(from, [...hovers.values()].filter((pair) => usable(pair).length === 2));
   }
 
   // What the site recolors inside a container when that is hovered, or no
   // longer is. For containers too big to redo as a whole.
   function hoverParts(el) {
-    if (!hoverRules) readRelated();
-    if (!hoverChecked) hoverRules = hoverRules.filter((pair) => usable(pair).length === 2);
-    hoverChecked = true;
+    const root = el.getRootNode();
+    if (!hoverRules.has(root)) readRelated(root);
     const parts = new Set();
-    for (const [box, sel] of hoverRules) {
+    for (const [box, sel] of hoverRules.get(root)) {
       if (el.matches(box)) for (const n of el.querySelectorAll(sel)) parts.add(n);
     }
     let count = 0;
@@ -1372,7 +1391,7 @@
   };
 
   // A form's reset unchecks boxes and empties fields, just after this event.
-  const onReset = (e) => setTimeout(() => { if (e.target.isConnected) schedule(e.target); });
+  const onReset = ({ target }) => setTimeout(() => { if (target.isConnected) schedule(target); });
 
   // Typing can turn a field valid, invalid or non-empty, which sites color.
   const fieldState = new WeakMap();
@@ -1470,9 +1489,12 @@
 
   // The browser compares pasted or dropped text with the colors around it, and
   // writes the difference into the text.
-  function onPaste(e) {
-    const els = chain(e.composedPath()[0]).reverse();
-    if (els.some((n) => n.isContentEditable)) bare(els.filter((n) => !inEditor(n)));
+  const onPaste = (e) => bareAround(e.composedPath()[0]);
+  function bareAround(el) {
+    const els = chain(el).reverse(), ed = els.find((n) => n.isContentEditable);
+    if (!ed) return;
+    if (!editors.has(ed)) processRoots([ed]); // designMode was turned on after it was themed
+    bare(els.filter((n) => !inEditor(n)));
   }
   // It does the same when lines are joined or replaced: Backspace at the start
   // of a line, Delete at its end, typing over a selection.
@@ -1482,7 +1504,20 @@
     if (r && (r.startContainer !== r.endContainer || (r.collapsed && e.inputType.startsWith('delete')))) onPaste(e);
   }
 
+  // Nor does any event come before an edit by the site's own button or
+  // shortcut. So: presses outside the editor, and Ctrl with anything but
+  // moving around.
+  function onCommand(e) {
+    const n = getSelection().anchorNode, el = n?.nodeType === 3 ? n.parentElement : n;
+    if (!el?.isContentEditable) return;
+    if (e.type === 'keydown') {
+      if (!(e.ctrlKey || e.metaKey) || /^(Control|Meta|Shift|Alt|Arrow|Home|End|Page|Tab)/.test(e.key)) return;
+    } else if (chain(el).findLast((x) => x.isContentEditable).contains(e.composedPath()[0])) return;
+    bareAround(el);
+  }
+
   function watchStates() {
+    for (const type of ['pointerdown', 'click', 'keydown']) document.addEventListener(type, onCommand, true);
     for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'dragend']) document.addEventListener(type, onPress, { capture: true, passive: true });
     document.addEventListener('copy', onCopy, true);
     document.addEventListener('cut', onCopy, true);
@@ -1543,8 +1578,10 @@
     baseL = lstar(base);
   }
 
+  let sheetFrame = 0;
   function fullPass() {
     if (!document.documentElement) return;
+    cancelAnimationFrame(sheetFrame); sheetFrame = 0;
     processRoots([document.documentElement], { full: true });
   }
 
@@ -1568,7 +1605,12 @@
     schedule(el);
     frame ||= requestAnimationFrame(() => {
       frame = 0;
-      if (!timer || pendingFull) return;
+      if (!timer) return;
+      if (pendingFull) { // may have to wait its turn, new elements can't
+        const trees = pendingTrees;
+        pendingTrees = new Set();
+        return processRoots(outermost(trees));
+      }
       clearTimeout(timer);
       flush();
     });
@@ -1577,7 +1619,7 @@
   // Full passes are expensive on big pages; a site animating a color variable
   // on <html> could otherwise trigger one every 30 ms.
   const FULL_PASS_GAP = 400;
-  let lastFull = 0;
+  let lastFull = -FULL_PASS_GAP;
 
   function flush() {
     timer = 0;
@@ -1590,10 +1632,7 @@
     pendingTrees = new Set();
     pendingSingles = new Set();
     pendingFull = false;
-    if (full) {
-      lastFull = performance.now();
-      return fullPass();
-    }
+    if (full) { lastFull = performance.now(); return fullPass(); }
     processRoots(outermost(trees), { singles: [...singles] });
   }
 
@@ -1622,6 +1661,7 @@
       root.addEventListener('mouseout', onPointerOut, { capture: true, passive: true });
       root.addEventListener('change', onChange, true); // change doesn't leave a shadow root
       root.addEventListener('beforetoggle', onToggle, true);
+      root.addEventListener('reset', onReset, true);
       root.addEventListener('load', onImageLoad, true); // nor does load
       root.addEventListener('beforeinput', onInput, true); // heard outside, it has no ranges
     }
@@ -1680,7 +1720,8 @@
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
       forgetRules();
-      if (document.readyState === 'loading') fullPass(); else cssChanged();
+      if (document.readyState !== 'loading') return cssChanged();
+      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullPass(); });
     }, { once: true });
     observer = new MutationObserver((records) => {
       for (const r of records) {

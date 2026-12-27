@@ -162,9 +162,18 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   bighover: `<style>#big:hover .t{color:#cf222e}#big:hover .n{background:#fffbe6}#big:not(:hover) .o{color:#1a7f37}</style><body style="${L}"><div id=big><p class=t id=t>title <b id=tb>bold</b></p><p class=n id=n>note</p><p class=o id=o>other</p><p id=over>hover here</p>${'<i>x</i> '.repeat(600)}</div>`,
   shlayer: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<style>@layer a{p{background:#fffbe6 !important;color:#111 !important}}</style><p id=p>x</p><b id=q>y</b>'</script>`,
   reset: `<style>input:checked+.s{background:#cf222e}.s{display:inline-block;width:40px;height:20px;background:#ccc}</style><body style="${L}"><form id=f><input type=checkbox id=i><span class=s id=s></span></form>`,
+  toolbar: `<style>h2{color:#a00}</style><body style="background:#fff;color:#222"><button id=ins>Insert</button><button id=ptr>Insert</button><div id=e contenteditable><h2>Minutes</h2><p>We met on Monday.</p><p>end</p></div><script>const put=(ev)=>{ev.preventDefault();document.execCommand('insertText',false,'1 May')};ins.onmousedown=ev=>ev.preventDefault();ins.onclick=ptr.onpointerdown=put;onkeydown=ev=>{if(ev.ctrlKey&&ev.key==='d')put(ev)}</script>`,
+  dmlate: `<style>h2{background:#fde;color:#a00}</style><body style="${L}"><h2>Head</h2><p id=p>para</p>${'<p>line <b>x</b></p>'.repeat(220)}`,
+  frames: `<style>i{display:block;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='16'%3E${Array.from({ length: 10 }, (_, i) => `%3Crect x='${i * 16 + 2}' y='2' width='12' height='12' fill='%23${i === 9 ? '111' : '111'}'/%3E`).join('')}%3C/svg%3E") no-repeat}#red{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='16'%3E${Array.from({ length: 10 }, (_, i) => `%3Crect x='${i * 16 + 2}' y='2' width='12' height='12' fill='%23${i === 9 ? 'b02020' : '111'}'/%3E`).join('')}%3C/svg%3E") -144px 0 no-repeat}</style><body style="${L}"><i id=i></i><i id=red></i>`,
+  endless: `<body style="${L}"><i id=i style='display:inline-block;width:20px;height:20px;background:url("http://localhost:\${PORT}/endless.svg") no-repeat'></i>`,
+  parentname: `<body style="${L}"><form><input name=parentElement><p id=p style="background:#f6f8fa">x</p></form>`,
+  shreset: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<style>input:checked+.s{background:#cf222e}.s{display:inline-block;width:40px;height:20px;background:#ccc}</style><form id=f><input type=checkbox id=i><span class=s id=s></span></form>'</script>`,
+  shbig: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<style>#big{background:#eee}#big:hover .t{color:#cf222e;background:#fffbe6}</style><div id=big><p class=t id=t>title</p><p id=over>hover</p>'+'<i>x</i> '.repeat(450)+'</div>'</script>`,
+  laterule: `<style id=s>@layer a{.zz{color:red}}</style><body style="${L}"><p id=k class=k>x</p>`,
+  early: `<style>.k{background:#fffbe6}</style><body style="${L}"><script>setTimeout(()=>{document.documentElement.className='x'},120);setTimeout(()=>{const d=document.createElement('div');d.className='k';d.textContent='new';document.body.append(d);setTimeout(()=>{window.seen=getComputedStyle(d).backgroundColor},60)},180)</script>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
-let captchas = 0;
+let captchas = 0, endless = 0; // MB sent
 const svgLog = []; let busy = 0, busiest = 0; // requests for icons
 const server = http.createServer((q, s) => {
   const p = q.url.slice(1), svg = p.endsWith('.svg');
@@ -177,6 +186,11 @@ const server = http.createServer((q, s) => {
     svgLog.push(r);
     if (p === 'sheet.svg') return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="80">${['#222', '#fff', '#dc2828', '#069'].map((c, i) => `<path fill="${c}" d="M2 ${i * 20 + 2}h16v6h-16z"/>`).join('')}<path fill="#900" d="M12 62h6v6h-6z"/></svg>`);
     if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
+    if (p === 'endless.svg') { // doesn't say how big it is
+      s.setHeader('access-control-allow-origin', '*');
+      const more = () => { while (r.cors && endless < 100 && !s.destroyed) { endless++; if (!s.write(' '.repeat(1 << 20))) return s.once('drain', more); } s.end(); };
+      return more();
+    }
     if (p === 'huge.svg') { s.setHeader('access-control-allow-origin', '*'); s.end(ICON.replace('<path', `<!--${'x'.repeat(300000)}--><path`)); return; }
     if (p === 'captcha.svg') {
       s.setHeader('cache-control', 'no-store'); s.setHeader('content-type', 'image/svg+xml');
@@ -658,6 +672,52 @@ await t('hovering a big container recolors what is inside', 'bighover', async ()
 await t("a component's !important in a cascade layer is themed", 'shlayer', async () => { const v = await ev(`['p','q'].map(i=>getComputedStyle(h.shadowRoot.getElementById(i)).backgroundColor+' '+h.shadowRoot.getElementById(i).hasAttribute('style')).join(' / ')`); return [!v.includes('255, 251, 230') && v.endsWith('false'), v]; });
 await t('resetting a form resets its colors', 'reset', async () => { const [x, y] = await mid('#i'), a = await cs('#s', 'backgroundColor'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await move(1100, 850); const b = await cs('#s', 'backgroundColor'); await ev('f.reset()'); await sleep(300); const c = await cs('#s', 'backgroundColor'); return [b === RED && a === c, `${a} -> ${b} -> ${c}`]; });
 
+// From the audit of 0.4.2, and the marketplace's review of 0.4.1.
+await t('a download that turns out too big is stopped', 'text', async () => {
+  await worker(`chrome.storage.local.set({crossIcons:true})`); await go('endless'); await sleep(1500);
+  await worker(`chrome.storage.local.set({crossIcons:false})`); return [endless > 0 && endless < 20, `${endless} of 100 MB sent`];
+});
+await t("a site's own editor buttons write no theme colors", 'toolbar', async () => {
+  const v = [];
+  for (const how of ['#ins', '#ptr', 'key']) {
+    await go('toolbar');
+    const [x, y] = await mid('#e p'); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await ev(`getSelection().setBaseAndExtent(document.querySelector('h2').firstChild,4,document.querySelector('p').firstChild,3)`); await sleep(200);
+    if (how === 'key') for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, modifiers: 2 });
+    else { const [a, b] = await mid(how); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: a, y: b, button: 'left', clickCount: 1 }); }
+    await sleep(200); v.push(await ev(`document.getElementById('e').innerHTML`));
+  }
+  return [v.every((h) => h.includes('Minu1 May') && !/216, 222|255, 255, 255|46, 52/.test(h)), v.join(' | ')];
+});
+await t('designMode turned on late writes no theme colors', 'dmlate', async () => {
+  await ev(`document.designMode='on'`); await sleep(600); await ev(`getSelection().collapse(document.getElementById('p').firstChild,0)`); await cmd('deleteBackward');
+  const h = await ev(`document.querySelector('h2').innerHTML`); return [h === 'Head<span style="background-color: rgb(255, 255, 255); color: rgb(17, 17, 17);">para</span>', h]; // as without the extension
+});
+await t('icons animated through one file never show an old color', 'frames', async () => {
+  await sleep(600); const v = [];
+  for (let k = 1; k < 5; k++) { await ev(`i.style.backgroundPosition='-${k * 16}px 0'`); await sleep(100); v.push(await painted('#i', 6, 6)); }
+  const red = await painted('#red', 6, 6);
+  return [v.every((c) => near(c, '216,222,233')) && near(red, '191,97,106'), `${v.join(' ')}, red one ${red}`];
+});
+await t('resetting a form inside a component resets its colors', 'shreset', async () => {
+  const s = `getComputedStyle(h.shadowRoot.getElementById('s')).backgroundColor`, a = await ev(s);
+  const [x, y] = await ev(`(r=>[r.x+6,r.y+6])(h.shadowRoot.getElementById('i').getBoundingClientRect())`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  await move(1100, 850); const b = await ev(s); await ev(`h.shadowRoot.getElementById('f').reset()`); await sleep(300); const c = await ev(s); return [b === RED && a === c, `${a} -> ${b} -> ${c}`];
+});
+await t('hovering a big container inside a component stays readable', 'shbig', async () => {
+  const [x, y] = await ev(`(r=>[r.x+20,r.y+8])(h.shadowRoot.getElementById('over').getBoundingClientRect())`); await move(x, y);
+  const [f, b] = await ev(`(c=>[c.color,c.backgroundColor])(getComputedStyle(h.shadowRoot.getElementById('t')))`); return [b !== 'rgb(255, 251, 230)' && ctr(f, b) >= 3, `${f} on ${b}`];
+});
+await t('an !important rule added inside a layer is themed', 'laterule', async () => {
+  await ev(`(()=>{s.sheet.cssRules[0].insertRule('.k{background:#fffbe6 !important}');document.head.append(document.createElement('style'))})()`); await sleep(1200); const v = await cs('#k', 'backgroundColor'); return [v !== 'rgb(255, 251, 230)', v];
+});
+await t('content added early in loading shows no old color', 'early', async () => { const v = await ev('window.seen'); return [!!v && v !== 'rgb(255, 251, 230)', v]; });
+await t('a form field named parentElement does not hang the page', 'text', async () => {
+  const v = await Promise.race([go('parentname').then(() => cs('#p', 'backgroundColor')), sleep(8000).then(() => 'hangs')]);
+  if (v === 'hangs') { console.log('FAIL  the tab hangs, stopping'); browser.kill(); process.exit(1); }
+  return [v !== 'rgb(246, 248, 250)', v];
+});
+
 // Community themes: older names for the colors, and a selection color meant for dark text.
 await t('theme with the old color0-15 names', 'theme', async () => {
   writeFileSync(join(ext, 'colors.toml'), `accent = "#6e6a58"\nforeground = "#ebdbb2"\nbackground = "#0d0d0d"\nselection_background = "#ebdbb2"\ncolor0 = "#0d0d0d"\ncolor1 = "#d35f5f"\ncolor2 = "#a3850e"\ncolor3 = "#4d574e"\ncolor4 = "#6e6a58"\ncolor5 = "#bfa75d"\ncolor6 = "#7a6a2c"\ncolor7 = '#f6f1dd'\ncolor8 = "#303531"\n`);
@@ -665,6 +725,14 @@ await t('theme with the old color0-15 names', 'theme', async () => {
   const bg = await cs('body', 'backgroundColor'), card = await cs('#card', 'backgroundColor'), fg = await cs('body', 'color'), red = await cs('#a', 'color');
   copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
   return [bg === 'rgb(13, 13, 13)' && ctr(card, fg) >= 7 && ctr(card, bg) > 1.03, `page ${bg}, card ${card}, text ${fg}, ${red}`];
+});
+
+await t('faint text stays fainter than normal text in every theme', 'text', async () => {
+  writeFileSync(join(ext, 'colors.toml'), `accent = "#50a050"\nbackground = "#0f191c"\nforeground = "#8aa88a"\nlight_foreground = "#789078"\ndark_foreground = "#ffd700"\nlighter_background = "#1a282c"\n`);
+  await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  const bg = await cs('body', 'backgroundColor'), [a, b] = [ctr(await cs('#strong', 'color'), bg), ctr(await cs('#dim', 'color'), bg)];
+  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(900);
+  return [bg === 'rgb(15, 25, 28)' && b <= a, `normal ${a.toFixed(1)}:1, faint ${b.toFixed(1)}:1`];
 });
 
 // The toolbar popup, opened as a page. The tab it's about is made up, and noted when reloaded.
@@ -697,6 +765,21 @@ for (const [name, p, dark] of [['light', 'text', false], ['dark', 'darkbadge', t
   const ask = () => worker(`chrome.tabs.query({}).then((ts) => chrome.tabs.sendMessage(ts[0].id, {type:'owt-dark'}, {frameId:0})).catch(String)`);
   await go(p); const a = await ask(); await worker(`chrome.storage.local.set({disabled:['${new URL(base).host}']})`); await go(p); const b = await ask(); await worker(`chrome.storage.local.set({disabled:[]})`);
   return [a === dark && b === dark, `${a} ${b}`];
+});
+await t('popup: works while the page is busy', 'text', async () => {
+  await popup('https://busy.example/', 'new Promise(() => {})'); const a = await cs('body', 'backgroundColor'); await flip('#site'); const b = await saved(); await worker(`chrome.storage.local.set({disabled:[]})`);
+  return [a === 'rgb(46, 52, 64)' && b === '[["busy.example"],false]', `${a} ${b}`];
+});
+await t('popup: small text is readable in every theme', 'text', async () => {
+  writeFileSync(join(ext, 'colors.toml'), `background = "#181818"\nforeground = "#e4e4ef"\nlight_foreground = "#303540"\naccent = "#ffdd33"\n`);
+  await popup('https://site.example/'); const v = ctr(await cs('small', 'color'), await cs('body', 'backgroundColor'));
+  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml')); return [v >= 4.5, `${v.toFixed(1)}:1`];
+});
+await t('toolbar icon loses its grey when the site is turned on elsewhere', 'text', async () => {
+  const title = () => worker(`chrome.tabs.query({}).then((ts) => chrome.action.getTitle({ tabId: ts[0].id }))`), host = new URL(base).host;
+  await worker(`chrome.storage.local.set({disabled:['${host}']})`); await go('text'); const a = await title();
+  await worker(`chrome.storage.local.set({disabled:[]})`); await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600); const b = await title();
+  return [/off for this site/.test(a) && b === 'Omarchy Web Theme', `${a} -> ${b}`];
 });
 await t('popup: nothing to switch on browser pages', 'text', async () => { const v = []; for (const u of ['chrome://extensions/', 'file:///a.html', undefined]) { await popup(u); v.push(await ev(`$('site').disabled && !$('site').checked`)); } return [v.every((x) => x === true), v.join()]; });
 await t('toolbar icon is drawn in the theme\'s colors', 'text', async () => { const v = await worker(`(()=>{const i=icon({accent:'#ff0000',background:'#00ff00'});return [16,32].map(s=>i[s].width+':'+[...i[s].data.slice((s*(s/8|0)+s/2)*4,(s*(s/8|0)+s/2)*4+3)]).join(' ')+' '+(shown.length>0)})()`); return [near(v, '16:255,0,0 32:255,0,0') && v.endsWith('true'), v]; });
