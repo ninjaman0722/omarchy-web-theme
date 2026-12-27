@@ -382,7 +382,7 @@
   const PAINT_MAX = 768;           // pixels per side of a repainted copy
   const ICONS = 300;               // images looked at per page
   const LOADING = 6;               // at the same time
-  const ICON_BYTES = 8 * 1024 ** 2; // kept: decoded images and repainted copies
+  const ICON_BYTES = 32 * 1024 ** 2; // kept: images and repainted copies, as files and decoded
   const FILE_MAX = 256 * 1024;     // bytes, of an image file
   const URL_MAX = 64 * 1024;       // characters, of a data: URL: the page's, or ours (each color rule has its own copy)
   // Past any of these limits an image keeps its own colors.
@@ -487,19 +487,19 @@
   // Forgets an image's repainted copies.
   function dropPainted(e) {
     for (const x of [e, ...e.parts.values()]) {
-      for (const v of x?.painted.values() || []) iconBytes -= v?.url.length || 0;
+      for (const v of x?.painted.values() || []) iconBytes -= v?.cost || 0;
       x?.painted.clear();
     }
   }
 
   function measure(e, img, keep) {
-    const { naturalWidth: w, naturalHeight: h } = img;
-    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || (keep && iconBytes + w * h * 4 > ICON_BYTES)) return;
+    const { naturalWidth: w, naturalHeight: h } = img, cost = w * h * 4 + img.src.length;
+    if (!w || !h || w > ICON_MAX || h > ICON_MAX || w * h > ICON_AREA || (keep && iconBytes + cost > ICON_BYTES)) return;
     try {
       const seeThrough = judge(e, img);
       if (!keep || !seeThrough) return; // the page's own element is drawn from
       e.img = img; // also without a tone: it can hold several icons, see cutOut
-      iconBytes += w * h * 4;
+      iconBytes += cost;
     } catch {} // not ours to read
   }
 
@@ -516,11 +516,12 @@
     else x.drawImage(img, 0, 0, sw, sh);
     const d = x.getImageData(0, 0, sw, sh).data;
     let clearPx = 0;
-    const all = [], grey = [];
+    const all = [], grey = [], faint = [];
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] < 25) clearPx++;
-      if (d[i + 3] < 200) continue;
+      if (d[i + 3] < 50) continue; // too clear to tell its color
       const p = { r: d[i], g: d[i + 1], b: d[i + 2], a: 1 };
+      if (d[i + 3] < 200) { faint.push(p); continue; }
       all.push(p);
       if (!isChromatic(p)) grey.push(p);
     }
@@ -541,7 +542,9 @@
     const hue = hsl(ink).h, off = (p) => { const d = Math.abs(hsl(p).h - hue); return Math.min(d, 360 - d) > 40; };
     if (!e.mixed && share < 0.8 && all.filter((p) => isChromatic(p) && off(p)).length > all.length * 0.1) return true;
     if (e.mixed || share >= 0.8 || isChromatic(ink)) e.ink = ink; // navy and red aren't grey
-    e.plain = !e.mixed && (share === 1 || (!share && !all.some(off)));
+    // Thin icons are only faint in the small copy, but can have another color.
+    const seen = [...all, ...faint];
+    e.plain = !e.mixed && oneTone(seen) && (seen.every((p) => !isChromatic(p)) || seen.every((p) => isChromatic(p) && !off(p)));
     return true;
   }
 
@@ -588,17 +591,19 @@
   function repaint(e, color, density = 1, img = e.img) {
     const key = css(color, 1);
     if (!e.painted.has(key)) {
-      if (iconBytes >= ICON_BYTES) return null;
       let n = e.part ? (e.svg ? Math.min(3, Math.ceil(devicePixelRatio)) : 1)
         : Math.min(e.svg ? 3 : e.img ? 1 : Math.ceil(devicePixelRatio), PAINT_MAX / Math.max(img.naturalWidth, img.naturalHeight)), url;
+      // On screen, each copy is a whole image again.
+      const decoded = () => img.naturalWidth * img.naturalHeight * n * n * 4;
+      if (iconBytes + decoded() > ICON_BYTES) return null;
       try {
         url = draw(e, img, color, n);
         if (url.length > URL_MAX && (!e.part || n > 1)) url = draw(e, img, color, n = e.part ? 1 : n / 2);
       } catch { return null; } // not ours to read after all
-      if (iconBytes + url.length > ICON_BYTES) return null;
-      const fits = url.length <= URL_MAX;
-      e.painted.set(key, fits ? { url, n } : null);
-      if (fits) iconBytes += url.length;
+      const fits = url.length <= URL_MAX, cost = url.length + decoded();
+      if (fits && iconBytes + cost > ICON_BYTES) return null;
+      e.painted.set(key, fits ? { url, n, cost } : null);
+      if (fits) iconBytes += cost;
     }
     const p = e.painted.get(key);
     if (!p) return null;

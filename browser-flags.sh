@@ -93,8 +93,11 @@ change() { # mode, file. Status: 0 changed, 3 nothing to do, 1 left alone
   file=$(readlink -e -- "$2") && [ -f "$file" ] && private "$file" && private "${file%/*}" ||
     { warn "$2 or its folder isn't private to this account, leaving it alone"; return 1; }
   tmp=$(mktemp "${file%/*}/.web-theme.XXXXXXXXXX") && cp -p -- "$file" "$tmp" || return 1
+  was=$(cat -- "$file"; echo .)
   edited "$1" "$file" > "$tmp"; r=$?
   if [ $r -eq 0 ]; then
+    # Saved by someone else in the meantime: start over from their version.
+    if [ "$(cat -- "$file"; echo .)" != "$was" ]; then rm -f -- "$tmp"; tmp=; change "$1" "$2"; return; fi
     mv -fT -- "$tmp" "$file" || return 1
     tmp=
     return 0

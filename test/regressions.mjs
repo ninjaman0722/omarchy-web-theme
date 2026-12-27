@@ -171,6 +171,8 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   shbig: `<body style="${L}"><div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<style>#big{background:#eee}#big:hover .t{color:#cf222e;background:#fffbe6}</style><div id=big><p class=t id=t>title</p><p id=over>hover</p>'+'<i>x</i> '.repeat(450)+'</div>'</script>`,
   laterule: `<style id=s>@layer a{.zz{color:red}}</style><body style="${L}"><p id=k class=k>x</p>`,
   early: `<style>.k{background:#fffbe6}</style><body style="${L}"><script>setTimeout(()=>{document.documentElement.className='x'},120);setTimeout(()=>{const d=document.createElement('div');d.className='k';d.textContent='new';document.body.append(d);setTimeout(()=>{window.seen=getComputedStyle(d).backgroundColor},60)},180)</script>`,
+  bigsheet: `<style>i{float:left;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512"><pattern id="p" width="16" height="16" patternUnits="userSpaceOnUse"><path fill="#222" d="M3 3h10v4h-6v6h-4z"/></pattern><path fill="url(#p)" d="M0 0h1024v448h-1024z"/><path fill="#d02020" d="M0 460h1024v20h-1024z"/></svg>')}") no-repeat}</style><body style="${L}">${Array.from({ length: 100 }, (_, i) => `<i style="background-position:-${i % 60 * 16}px -${Math.floor(i / 60) * 16}px"></i>`).join('')}`,
+  fatfiles: `<body style="${L}">${Array.from({ length: 150 }, (_, i) => `<i style='display:inline-block;width:20px;height:20px;background:url("/fat${i}.svg") no-repeat'></i>`).join('')}`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0, endless = 0; // MB sent
@@ -186,6 +188,7 @@ const server = http.createServer((q, s) => {
     svgLog.push(r);
     if (p === 'sheet.svg') return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="80">${['#222', '#fff', '#dc2828', '#069'].map((c, i) => `<path fill="${c}" d="M2 ${i * 20 + 2}h16v6h-16z"/>`).join('')}<path fill="#900" d="M12 62h6v6h-6z"/></svg>`);
     if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
+    if (p.startsWith('fat')) { s.setHeader('cache-control', 'max-age=600'); return s.end(ICON + `<!--${'x'.repeat(240 * 1024)}-->`); }
     if (p === 'endless.svg') { // doesn't say how big it is
       s.setHeader('access-control-allow-origin', '*');
       const more = () => { while (r.cors && endless < 100 && !s.destroyed) { endless++; if (!s.write(' '.repeat(1 << 20))) return s.once('drain', more); } s.end(); };
@@ -616,7 +619,10 @@ await uncache(); svgLog.length = 0;
 await t('requests to other servers carry no page address', 'icons', async () => { const r = svgLog.filter((r) => r.cors); return [r.length > 0 && r.every((x) => !x.referer), JSON.stringify(r)]; });
 svgLog.length = 0; busiest = 0;
 await t('icon requests are limited, at once and in total', 'many', async () => { await sleep(5000); const n = svgLog.filter((r) => r.cors).length, last = await ev(`getComputedStyle(document.body.lastElementChild).backgroundImage`); return [n === 300 && busiest <= 6 && last.includes('n399.svg'), `${n} requests, ${busiest} at once, last one ${last}`]; });
-await t('memory for icons is limited; the rest keep their colors', 'heavy', async () => { await sleep(1500); const n = await ev(`[...document.querySelectorAll('i')].filter(e=>getComputedStyle(e).backgroundImage!==e.style.backgroundImage).length`); return [n > 10 && n <= 33, `${n} of 120 repainted (250x250, 8 MB)`]; });
+await t('memory for icons is limited; the rest keep their colors', 'heavy', async () => { await sleep(1500); const n = await ev(`[...document.querySelectorAll('i')].filter(e=>getComputedStyle(e).backgroundImage!==e.style.backgroundImage).length`); return [n > 40 && n <= 67, `${n} of 120 repainted (250x250, 32 MB)`]; });
+for (const [name, page, min, max] of [['copies of a big shared file count at full size', 'bigsheet', 8, 15], ["an image's own file counts too", 'fatfiles', 60, 104]]) {
+  await t(`memory for icons: ${name}`, page, async () => { await sleep(4000); const n = await ev(`[...document.querySelectorAll('i')].filter(e=>getComputedStyle(e).backgroundImage.includes('image/png')).length`); return [n >= min && n <= max, `${n} repainted`]; });
+}
 await t('image icons take the theme color', 'icons', async () => { const o = {}; for (const [k, s, dx] of [['bg', '#a', 0], ['mask', '#msk', 0], ['cross', '#cross', 0]]) { const [x, y] = await mid(s); o[k] = [...await colorsIn(x - 4, y - 6, 8, 3)][0]; } const [px, py] = await ev(`(r=>[r.x+6,r.y+8])(p.getBoundingClientRect())`); o.pseudo = (await cs('#p', 'backgroundImage', '::before')).includes('data:image/png'); const v = JSON.stringify(o); return [Object.values(o).slice(0, 3).every((c) => near(c, '216,222,233') || near(c, '173,181,196')) && o.pseudo, v]; });
 await t('patterns, photos and refused images keep their colors', 'icons', async () => { const v = [await cs('#pat', 'backgroundImage'), await cs('#no', 'backgroundImage'), await cs('#phot', 'content'), await cs('#phot', 'filter')]; return [v[0].includes('svg+xml') && v[1].includes('refuse.svg') && v[2] === 'normal' && v[3] === 'none', v.map((s) => s.slice(0, 40)).join(' | ')]; });
 await t("a logo's dark lettering is lightened, its colors stay", 'icons', async () => { const [x, y] = await ev(`(r=>[r.x,r.y])(mix.getBoundingClientRect())`); const word = [...await colorsIn(x + 60, y + 12, 20, 5)][0], red = [...await colorsIn(x + 10, y + 10, 10, 8)][0]; return [near(word, '216,222,233') && near(red, '234,67,53') && await ev(`mix.width+'x'+mix.height`) === '120x30', `${word} / ${red}`]; });
@@ -699,6 +705,7 @@ await t('icons animated through one file never show an old color', 'frames', asy
   const red = await painted('#red', 6, 6);
   return [v.every((c) => near(c, '216,222,233')) && near(red, '191,97,106'), `${v.join(' ')}, red one ${red}`];
 });
+await t('thin dark icons in a file with a red one do not turn red', 'bigsheet', async () => { await sleep(1500); const v = await painted('i', 5, 5); return [near(v, '216,222,233'), v]; });
 await t('resetting a form inside a component resets its colors', 'shreset', async () => {
   const s = `getComputedStyle(h.shadowRoot.getElementById('s')).backgroundColor`, a = await ev(s);
   const [x, y] = await ev(`(r=>[r.x+6,r.y+6])(h.shadowRoot.getElementById('i').getBoundingClientRect())`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });

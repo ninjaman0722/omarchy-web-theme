@@ -88,7 +88,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 
 ## Known limits
 
-- Some icons and logos keep their colors: ones with several colors, ones the browser won't let the extension read, and ones from other servers unless you turn that on (see [Use](#use)). Very icon-heavy pages can reach a limit, after which the rest keep theirs.
+- Some icons and logos keep their colors: ones with several colors, ones the browser won't let the extension read, and ones from other servers unless you turn that on (see [Use](#use)). Very icon-heavy pages can reach a limit, after which the rest keep theirs. In Helium, so do larger logos and shared icon files: its fingerprinting protection makes the recolored copies too big.
 - If a script changes colors without touching the page's elements, the new color can show untouched, or not at all, until you move the mouse over it.
 - When hovering or changing one element recolors another, that can be missed if the site loads its CSS from another domain, or if the two sit next to each other.
 - Very large pages (YouTube, Amazon) take more processor time to load.

@@ -64,6 +64,13 @@ done
 
 fresh; mkdir "$H/dots"; conf '--load-extension=/a/one' > "$H/dots/c"; chmod 600 "$H/dots/c"; ln -s "$H/dots/c" "$F"; add
 ok "symlinked file: link and mode kept" '[ -L "$F" ] && grep -Fq "$E" "$H/dots/c" && [ "$(stat -c %a "$H/dots/c")" = 600 ]'
+# awk does the editing: the user saves the file just after it has read it.
+busy() { printf '#!/bin/sh\n"%s" "$@"; r=$?\n[ -e "%s" ] || { : > "%s"; echo --mine >> "%s"; }\nexit $r\n' "$T/tools/awk" "$H/saved" "$H/saved" "$F" > "$T/bin/awk"; chmod +x "$T/bin/awk"; }
+fresh; conf '--load-extension=/a/one' > "$F"; busy; add
+ok "saved by the user at the same moment: both changes kept" 'grep -Fxq -e --mine "$F" && grep -Fxq -e "--load-extension=/a/one,$E" "$F"'
+rm "$H/saved"; rmdir "$G"; remove
+ok "the same while removing" '[ "$(grep -Fxc -e --mine "$F")" = 2 ] && ! grep -Fq "$E" "$F"'
+rm "$T/bin/awk"
 fresh; conf '--load-extension=/a/one' > "$F"; chmod 666 "$F"; cp "$F" "$H/before"; add
 ok "file others can write to is left alone" 'cmp -s "$H/before" "$F" && [ -n "$e" ]'
 fresh; conf '--load-extension=/a/one' > "$F"; echo mine > "$H/victim"; ln -s "$H/victim" "${E%/*}/.browsers"; add
