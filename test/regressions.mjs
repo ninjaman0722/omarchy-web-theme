@@ -176,6 +176,7 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   diff: `<style>.k{color:#ff7b72}</style><body style="background:#0d1117;color:#f0f6fc"><p id=del style="background:rgba(248,81,73,.1)">- <b id=w style="background:rgba(248,81,73,.4)">old</b> <i class=k id=k>if</i></p><p id=deln style="background:rgba(248,81,73,.3)">21</p><p id=add style="background:rgba(46,160,67,.15)">+ new</p><p id=addn style="background:rgba(63,185,80,.3)">22</p><p id=thumb style="background:rgba(60,90,200,.3)">thumbnail</p>`,
   difflight: `<body style="${L}"><p id=del style="background:#ffebe9">- old</p><p id=deln style="background:#ffcecb">21</p><p id=add style="background:#dafbe1">+ new</p><p id=addn style="background:#aceebb">22</p><p id=thumb style="background:#ddf4ff">note</p>`,
   grows: `<style>#g b::before{content:"x";background:linear-gradient(var(--a),#eee,#ccc)}.h{display:none;width:20px;height:20px;background:url("/late.svg") no-repeat}</style><body style="${L}"><i id=s style='display:block;width:16px;height:16px;background:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700"><path fill="#111" d="M0 0h300v600h-300z"/><path fill="#d02020" d="M320 0h250v600h-250z"/></svg>')}") no-repeat'></i><svg id=v width=20 height=20><path id=pp fill="#fff" d="M0 0h9v9z"/></svg><div id=g>${'<b style="--a:0deg">x</b>'.repeat(300)}</div><div id=hid></div>`,
+  inview: `<body style="${L}"><p>text</p><iframe id=fr srcdoc="<body style='background:#fff;color:#111'>frame</body>"></iframe></body>`,
 };
 const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><path fill='#444746' d='M2 2h16v6H2z'/></svg>";
 let captchas = 0, endless = 0; // MB sent
@@ -746,6 +747,19 @@ await t('nothing kept for a page grows without a limit', 'grows', async () => {
   const [maps, lists, parts] = await inWorld(`[Math.max(...[...__m.maps].map((x)=>x.size)),Math.max(0,...[...__m.lists].map((x)=>x.length)),Math.max(0,...[...__m.maps].filter((x)=>/^\\d+,\\d+,\\d+,\\d+$/.test([...x.keys()][0])).map((x)=>x.size))]`);
   const pending = await inWorld(`Math.max(0,...[...__m.lists].filter((x)=>typeof x[0]==='function').map((x)=>x.length))`);
   return [maps <= 5000 && lists <= 2000 && parts > 50 && parts <= 200 && pending <= 2, `largest map ${maps}, list ${lists}, icon parts ${parts}, waiting SVG colors ${pending}`];
+});
+await t('a visible page and its frames follow a theme switch without being focused', 'inview', async () => {
+  await sleep(500);
+  const look = () => ev(`[document, fr.contentDocument].map((d) => getComputedStyle(d.body).backgroundColor).join(' | ')`);
+  const before = await look();
+  await ev(`window.__f = 0; window.addEventListener('focus', () => __f++)`);
+  copyFileSync('/usr/share/omarchy/themes/catppuccin-latte/colors.toml', join(ext, 'colors.toml'));
+  await sleep(3500);
+  const after = await look(), focused = await ev('__f');
+  copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'nord.toml'), join(ext, 'colors.toml'));
+  await sleep(3500);
+  const back = await look(), a = after.split(' | '), b = before.split(' | ');
+  return [focused === 0 && a[0] !== b[0] && a[1] !== b[1] && back === before, `${before} -> ${after} -> ${back}`];
 });
 for (const page of ['diff', 'difflight']) await t(`${page}: removed lines are reddish, added ones greenish, readable`, page, async () => {
   const over = (s, u) => { const [r, g, b, a = 1] = s.match(/[\d.]+/g).map(Number); return [r, g, b].map((v, i) => Math.round(v * a + u[i] * (1 - a))); };

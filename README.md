@@ -17,7 +17,7 @@ omarchy plugin add https://github.com/ninjaman0722/omarchy-web-theme --enable
 
 Then restart your browser when the notification asks for it (it names your default one; the others need a restart too): close all of its windows, then open it again. Web apps (such as WhatsApp or Google Messages) are windows of the same browser, and it keeps running until they're closed too. That's all for **Chromium, Brave, Brave Origin, Vivaldi and Helium**: the plugin adds the extension to the `--load-extension=` line in their flags files (such as `~/.config/chromium-flags.conf`), the same way Omarchy loads its own extensions.
 
-Open tabs pick up a theme switch the next time you focus them.
+Pages you can see follow a theme switch within about two seconds. Other tabs follow when you open them.
 
 Themes you made or installed yourself work too, including older ones that name their colors `color0` to `color15`.
 
@@ -127,7 +127,7 @@ None to install. The service uses `sh`, coreutils, `awk`, `jq`, `wl-copy` and Om
 
 Colors are applied through shared style rules and a `data-owt` attribute on each element, not as inline styles, so a page that reads or saves its own HTML doesn't pick up theme colors. At most it saves the `data-owt` attributes, which do nothing by themselves. Inline colors are used only for the box of a rich-text editor, elements around it that have a style of their own, elements the site forces a color on with `!important` (in their own style or in a cascade layer), and anything past 500 different color combinations on one page.
 
-The toolbar icon is drawn by `background-3.js` in the current theme's colors. The PNGs are for places that need a fixed image, such as the extensions page, and are made from the drawings in `art/` with `rsvg-convert`.
+The toolbar icon is drawn by `background-4.js` in the current theme's colors. The PNGs are for places that need a fixed image, such as the extensions page, and are made from the drawings in `art/` with `rsvg-convert`.
 
 The tests load a copy of the extension in headless Chromium with a fixed Nord palette, so they don't touch your live one:
 

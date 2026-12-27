@@ -18,6 +18,14 @@ async function readPalette() {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // A visible page asks whether its palette is still current. If not, all of
+  // the tab's frames ask for the new one.
+  if (msg?.type === 'owt-check') {
+    readPalette().then((toml) => {
+      if (toml && toml !== msg.toml) return chrome.tabs.sendMessage(sender.tab.id, { type: 'owt-refresh' });
+    }).catch(() => {}); // closed by now
+    return;
+  }
   if (msg?.type !== 'owt-init') return;
   (async () => {
     const [toml, stored] = await Promise.all([readPalette(), chrome.storage.local.get(['disabled', 'toml'])]);

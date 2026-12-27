@@ -1,5 +1,5 @@
 // Reads a theme's colors.toml, for content.js, the toolbar icon and the popup.
-// Rename this file whenever it changes, like background-3.js: it runs there too.
+// Rename this file whenever it changes, like background-4.js: it runs there too.
 
 // Older themes use other names. The same stand-ins, in the same order, as
 // Omarchy's own omarchy-theme-color.
