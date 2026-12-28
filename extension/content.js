@@ -292,7 +292,7 @@
     const own = rules.get(el.getAttribute('data-owt'))?.find((r) => r.includes('#_) {'));
     if (!own?.includes(' color: ') || !siteVals.get(el)?.color || applied.has(el) || el instanceof SVGElement || el.getElementsByTagName('*').length <= HOVER_SUBTREE_MAX) return clear(el);
     held.add(el);
-    writeRules(el, [...own.matchAll(/ ((?:caret-|scrollbar-)?color): (.*?) !important;/g)].map((m) => [m[1], m[2]]), []);
+    writeRules(el, [...own.matchAll(/ ((?:caret-)?color): (.*?) !important;/g)].map((m) => [m[1], m[2]]), []);
   }
 
   // Parent across shadow DOM boundaries.
@@ -992,9 +992,6 @@
     }
     const caret = parse(cs.caretColor);
     if (caret) writes.push(['caret-color', css(P.fg, 1)]);
-    if (el === document.documentElement) {
-      writes.push(['scrollbar-color', `${css(P.muted, 1)} ${css(P.bg, 1)}`]);
-    }
     if (writes.length || pseudo.length) out.push([el, writes, pseudo]);
   }
 
@@ -1033,7 +1030,15 @@
   }
   // One layer block, extended in place: a new block per rule makes the browser
   // restyle the whole page each time.
-  const setRules = (texts) => sheet.replaceSync(`@layer owt { ${texts.join('\n')} }`);
+  // The scrollbar has its own rule, which stays during a pass: Chromium lays out
+  // the whole page again each time scrollbar-color is taken off or put back.
+  let scrollbar = '';
+  const setRules = (texts) => sheet.replaceSync(`@layer owt { :root:not(#_#_#_) { ${scrollbar} } ${texts.join('\n')} }`);
+  function setScrollbar(text) {
+    if (scrollbar === text) return;
+    scrollbar = text;
+    sheet.cssRules[0].cssRules[0].style.cssText = text;
+  }
   const addRule = (text) => { if (!sheetDirty) sheet.cssRules[0].insertRule(text, sheet.cssRules[0].cssRules.length); };
   // :not(#_#_#_) matches everything but lifts specificity to (3,1,0).
   const PAUSE = (id, list) => `[data-owt-nt="${id}"]:not(#_#_#_) { transition-property: ${list} !important; }`;
@@ -1267,6 +1272,7 @@
   function processRoots(roots, { singles = [], still = false, full = false } = {}) {
     if (off) return;
     adopt(document); // the page may have replaced its stylesheet list
+    if (full) setScrollbar(`scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`);
     const els = [];
     const seen = new Set();
     // Outer ones first: what's inside is judged against the background around it.
@@ -2020,6 +2026,7 @@
     const els = [];
     collect(document.documentElement, els, new Set());
     els.forEach(clear);
+    setScrollbar('');
     observer?.takeRecords();
   }
 
