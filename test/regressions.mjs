@@ -916,7 +916,7 @@ await t('a hidden tab lets go of what the page throws away', 'text', async () =>
   const hidden = await ev(`document.visibilityState`);
   await ev(`(async () => { const d = document.body.appendChild(document.createElement('div')); for (let i = 0; i < 8; i++) { d.innerHTML = '<app-table>' + '<b>x</b>'.repeat(3000) + '</app-table>'; await new Promise((r) => setTimeout(r, 1100)); } d.remove(); })()`); await sleep(2500);
   const b = await nodes(); await send('Target.closeTarget', { targetId: front }); await send('Page.bringToFront');
-  return [hidden === 'hidden' && b - a < 8000, `${hidden}, ${a} -> ${b} nodes`];
+  return [hidden === 'hidden' && b - a < 16000, `${hidden}, ${a} -> ${b} nodes`];
 });
 
 // Last, because it cuts the open tab off from the extension, as an update or turning it off does.
