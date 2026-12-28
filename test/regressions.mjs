@@ -179,6 +179,9 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   a5clone: `<style>p{transition:color .2s}html.k{--z:1}</style><body style="${L}"><div id=big style="background:#f6f8fa"><input id=i>${'<span>x </span>'.repeat(450)}</div><p>other text</p>`,
   a5clear: `<body style="${L}"><div id=big style="background:#fff;color:transparent;padding:20px">${'<span style="color:#111">x </span>'.repeat(450)}</div>`,
   latewhite: `<body>${'<div class=lc><a href="#">link</a> <b>text</b></div>'.repeat(700)}`,
+  sizzle: `<body style="${L}"><div id=big>${'<p>x <a href="#">y</a></p>'.repeat(300)}</div>`,
+  countload: `<script>N=0;new MutationObserver(r=>{for(const x of r)if(x.target.localName==='p'&&x.target.dataset.owt)N++}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']})</script><link rel=stylesheet href=slow.css><body>${'<p class=k>x</p>'.repeat(1500)}`,
+  loadlabel: `<style>.k{background:#fff}#w[data-mode=dark] .k{background:#000;color:#fff}</style><body style="${L}"><img src=slow.svg><div id=w>${'<p class=k>x</p>'.repeat(400)}</div><script>addEventListener('DOMContentLoaded',()=>setTimeout(()=>{was=getComputedStyle(document.querySelector('.k')).backgroundColor;at=document.readyState;w.dataset.mode='dark'},150))</script>`,
   windowdrag: `<style>.w{display:inline-block;width:20px;height:20px;overflow:hidden;position:relative}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}.w i::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}</style><body style="${L}"><div id=src style="padding:20px">before some words here <span class=w><i id=ic></i></span> after</div><div id=ed contenteditable style="min-height:80px;border:1px solid">drop here</div>`,
   window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
   samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
@@ -219,6 +222,7 @@ const server = http.createServer((q, s) => {
     if (p === 'hop.svg') { s.writeHead(302, { location: `http://localhost:${server.address().port}/far.svg` }); s.end(); return; }
     if (r.cors) { busiest = Math.max(busiest, ++busy); setTimeout(() => { busy--; s.end(ICON); }, 60); return; }
   }
+  if (p === 'slow.css') { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('body{background:#fff;color:#111}.k{background:#f6f8fa}'), 250); return; }
   if (p === 'csp') s.setHeader('content-security-policy', "img-src 'self'");
   s.end(svg ? ICON : (pages[p] || '').replaceAll('${PORT}', server.address().port));
 });
@@ -903,6 +907,26 @@ await t('CSS that arrives late shows its own colors only for a moment', 'latewhi
     return [Math.round(white), bg()];
   })()`);
   return [white < 400 && ends !== 'rgb(255, 255, 255)', `${white} ms, then ${ends}`];
+});
+await t('a temporary id on a big container redoes nothing', 'sizzle', async () => {
+  await sleep(1500);
+  const [n, themed] = await ev(`(async () => {
+    let n = 0; const o = new MutationObserver((r) => { n += r.length; }); o.observe(big, { subtree: true, attributes: true, attributeFilter: ['data-owt'] });
+    for (let i = 0; i < 3; i++) { big.id = 'sizzle1'; document.getElementById('sizzle1').id = 'big'; }
+    await new Promise((r) => setTimeout(r, 400)); return [n, big.querySelectorAll('[data-owt]').length];
+  })()`);
+  return [n === 0 && themed > 300, `${n} changes, ${themed} themed`];
+});
+await t('a page is not themed over and over while it loads', 'countload', async () => {
+  await sleep(1500);
+  const times = await ev('N') / 1500, bg = await cs('.k', 'backgroundColor');
+  return [times >= 1 && times < 3.5 && bg !== 'rgb(246, 248, 250)', `each paragraph ${times.toFixed(1)} times, ${bg}`];
+});
+await t('a color that hangs on a label set while loading is right in the end', 'loadlabel', async () => {
+  await sleep(1500);
+  const [at, was, now] = [await ev('at'), await ev('was'), await cs('.k', 'backgroundColor')];
+  await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('.k', 'backgroundColor');
+  return [at !== 'complete' && now === right && now !== was, `set while ${at}: ${was} -> ${now}, should be ${right}`];
 });
 await t('a big section replaced by its copy, and focused, keeps the page themed', 'a5clone', async () => {
   const look = async () => `${await cs('body', 'backgroundColor')} ${await ev(`document.querySelectorAll('[data-owt]').length > 100`)}`, a = await look();
