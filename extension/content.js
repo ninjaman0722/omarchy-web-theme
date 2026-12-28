@@ -1272,6 +1272,7 @@
   let off = false; // turned off for this site while the page was open
   function processRoots(roots, { singles = [], still = false, full = false } = {}) {
     if (off) return;
+    const start = performance.now();
     adopt(document); // the page may have replaced its stylesheet list
     if (full) setScrollbar(`scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`);
     const els = [];
@@ -1290,6 +1291,7 @@
         els.push(s);
       }
     }
+    const fresh = full ? 1 : els.filter((el) => !shown.has(el)).length / (els.length || 1);
     const resume = pauseTransitions(els);
     els.forEach(still ? hold : clear);
     if (full) {
@@ -1327,6 +1329,8 @@
     if (!still) editorsDirty = false;
     resume();
     observer?.takeRecords(); // drop the mutations we just caused
+    spent = (full ? 0 : spent) + (performance.now() - start) * fresh;
+    gap = Math.min(2000, Math.max(FULL_PASS_GAP, spent * 5));
   }
 
   // ---------- hover / focus ----------
@@ -1689,7 +1693,6 @@
   function fullPass() {
     if (!document.documentElement) return;
     cancelAnimationFrame(sheetFrame); sheetFrame = 0;
-    const start = performance.now();
     // Everything waiting for its turn is part of this pass.
     const was = drawn;
     drawn = true; // so that Firefox doesn't theme it separately first
@@ -1699,7 +1702,6 @@
     pendingTrees = new Set(); pendingSingles = new Set(); pendingFull = false;
     processRoots([document.documentElement], { full: true });
     lastFull = performance.now();
-    gap = Math.min(2000, Math.max(FULL_PASS_GAP, (lastFull - start) * 5));
   }
   // The surfaces on screen that show the site's own background, for example
   // because its CSS has only just arrived.
@@ -1747,7 +1749,7 @@
   // At once if the page is still small, so that no old color shows.
   function fullSoon() {
     if (fullIfSeen()) return;
-    if (gap <= FULL_PASS_GAP || lastFull + gap <= performance.now()) fullPass();
+    if (gap <= FULL_PASS_GAP || lastFull + gap <= performance.now() || showsRaw(document)) fullPass();
     else schedule(null, 'full');
   }
 
@@ -1791,6 +1793,7 @@
   // Sites also flip classes there again and again while loading, so the longer
   // a pass takes, the longer until the next. The last change is never skipped.
   const FULL_PASS_GAP = 400;
+  let spent = 0; // on the last full pass, and on what was added since: about what the next one takes
   let gap = FULL_PASS_GAP;
   let lastFull = -gap;
 

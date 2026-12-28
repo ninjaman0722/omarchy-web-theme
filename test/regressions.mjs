@@ -224,6 +224,15 @@ const server = http.createServer((q, s) => {
     if (p === 'hop.svg') { s.writeHead(302, { location: `http://localhost:${server.address().port}/far.svg` }); s.end(); return; }
     if (r.cors) { busiest = Math.max(busiest, ++busy); setTimeout(() => { busy--; s.end(ICON); }, 60); return; }
   }
+  if (p.startsWith('raw.css')) { s.setHeader('content-type', 'text/css'); return s.end('#r{background:#fffbe6}'); }
+  if (p.startsWith('none.css')) { s.setHeader('content-type', 'text/css'); return s.end('.none{color:red}'); }
+  if (p.startsWith('grown')) { // small at its first full pass, and still loading when it's big
+    const css = (after) => `<link rel=stylesheet href="${p === 'grownraw' && after ? 'raw' : 'none'}.css?${after}" onload="${after}">`;
+    s.write(`<!doctype html><script>N=0;new MutationObserver(r=>{for(const x of r)if(x.target.localName==='p')N++}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']})</script><style>body{${L}}p{background:#f6f8fa}</style><body>${css('')}<i id=r style="position:fixed;left:0;top:0;width:90px;height:30px">x</i>`);
+    setTimeout(() => s.write('<p>x <b>y</b></p>'.repeat(9000) + css('setTimeout(()=>{soon=N/9000;raw=getComputedStyle(r).backgroundColor},60)')), 150);
+    setTimeout(() => s.end('<i>end</i>'), 1500);
+    return;
+  }
   if (p === 'slow.css') { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('body{background:#fff;color:#111}.k{background:#f6f8fa}'), 250); return; }
   if (p === 'csp') s.setHeader('content-security-policy', "img-src 'self'");
   s.end(svg ? ICON : (pages[p] || '').replaceAll('${PORT}', server.address().port));
@@ -940,6 +949,16 @@ await t('a label set while loading that shows a background of the site is redone
   await sleep(500);
   const [at, raw] = [await ev('at'), await ev('soon')];
   return [at !== 'complete' && raw === 0, `set while ${at}, ${raw} left after 250 ms`];
+});
+await t('a stylesheet that changes nothing on screen does not redo a page that has grown', 'grown', async () => {
+  await sleep(1500);
+  const [soon, bg] = [await ev('soon'), await cs('p', 'backgroundColor')];
+  return [soon >= 1 && soon < 1.5 && bg !== 'rgb(246, 248, 250)', `each paragraph ${soon.toFixed(1)} times, ${bg}`];
+});
+await t('a stylesheet that shows a small background of the site redoes it at once', 'grownraw', async () => {
+  await sleep(1500);
+  const raw = await ev('raw');
+  return [raw !== 'rgb(255, 251, 230)' && raw !== 'rgba(0, 0, 0, 0)', raw];
 });
 await t('a big section replaced by its copy, and focused, keeps the page themed', 'a5clone', async () => {
   const look = async () => `${await cs('body', 'backgroundColor')} ${await ev(`document.querySelectorAll('[data-owt]').length > 100`)}`, a = await look();
