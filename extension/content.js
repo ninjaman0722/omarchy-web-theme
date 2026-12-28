@@ -1723,20 +1723,24 @@
   }
   // New elements are themed before the next frame is drawn, so they never
   // show their own colors. (Hidden tabs draw no frames: the timer covers them.)
-  let frame = 0;
+  // Firefox can draw a page once before it runs any frame callback, and a big
+  // page's first pass would then keep that picture up. So there, until the first
+  // callback, new elements are themed as soon as they arrive.
+  let frame = 0, drawn = !!chrome.dom;
   function scheduleNew(el) {
     schedule(el);
-    frame ||= requestAnimationFrame(() => {
-      frame = 0;
-      if (!timer) return;
-      if (pendingFull) { // may have to wait its turn, new elements can't
-        const trees = pendingTrees;
-        pendingTrees = new Set();
-        return processRoots(outermost(trees));
-      }
-      clearTimeout(timer);
-      flush();
-    });
+    if (drawn) frame ||= requestAnimationFrame(themeNew);
+  }
+  function themeNew() {
+    frame = 0;
+    if (!timer) return;
+    if (pendingFull) { // may have to wait its turn, new elements can't
+      const trees = pendingTrees;
+      pendingTrees = new Set();
+      return processRoots(outermost(trees));
+    }
+    clearTimeout(timer);
+    flush();
   }
 
   // Full passes are expensive on big pages; a site animating a color variable
@@ -1844,6 +1848,7 @@
     const onSheetLoad = (link) => link.addEventListener('load', () => {
       forgetRules();
       if (document.readyState !== 'loading') return cssChanged();
+      if (!drawn) return fullSoon();
       sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
     }, { once: true });
     observer = new MutationObserver(onMutations = (records) => {
@@ -1891,7 +1896,14 @@
           }
         }
       }
+      if (!drawn) themeNew();
     });
+    if (!drawn) {
+      const done = () => { drawn = true; };
+      if (document.hidden) done();
+      requestAnimationFrame(done);
+      window.addEventListener('load', done, { once: true });
+    }
     watchRoot(document.documentElement);
     // Stylesheets already requested before we started watching.
     for (const l of document.querySelectorAll('link[rel~="stylesheet" i]')) if (!l.sheet) onSheetLoad(l);
