@@ -178,6 +178,7 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   a5nestlayer: `<style>@layer base{.only{&:hover{color:#cf222e !important}}}</style><body style="${L}"><p id=plain style="color:#555">plain</p>`,
   a5clone: `<style>p{transition:color .2s}html.k{--z:1}</style><body style="${L}"><div id=big style="background:#f6f8fa"><input id=i>${'<span>x </span>'.repeat(450)}</div><p>other text</p>`,
   a5clear: `<body style="${L}"><div id=big style="background:#fff;color:transparent;padding:20px">${'<span style="color:#111">x </span>'.repeat(450)}</div>`,
+  latewhite: `<body>${'<div class=lc><a href="#">link</a> <b>text</b></div>'.repeat(700)}`,
   windowdrag: `<style>.w{display:inline-block;width:20px;height:20px;overflow:hidden;position:relative}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}.w i::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}</style><body style="${L}"><div id=src style="padding:20px">before some words here <span class=w><i id=ic></i></span> after</div><div id=ed contenteditable style="min-height:80px;border:1px solid">drop here</div>`,
   window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
   samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
@@ -893,6 +894,16 @@ await t('hover rules in a replaced shadow stylesheet count', 'a5swapped', async 
 });
 await t('nested rules in a layer leave other elements alone', 'a5nestlayer', async () => { await move(...await mid('#plain')); const v = await ev(`plain.getAttribute('style')`); return [v === 'color:#555', v]; });
 
+await t('CSS that arrives late shows its own colors only for a moment', 'latewhite', async () => {
+  const [white, ends] = await ev(`(async () => {
+    const seen = [], bg = () => getComputedStyle(document.querySelector('.lc')).backgroundColor;
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'data:text/css,body,.lc{background:white;color:black}'; document.head.append(l);
+    const t0 = performance.now(); let white = 0, last = t0;
+    while (performance.now() - t0 < 1500) { await new Promise(requestAnimationFrame); const now = performance.now(); if (bg() === 'rgb(255, 255, 255)') white += now - last; last = now; }
+    return [Math.round(white), bg()];
+  })()`);
+  return [white < 400 && ends !== 'rgb(255, 255, 255)', `${white} ms, then ${ends}`];
+});
 await t('a big section replaced by its copy, and focused, keeps the page themed', 'a5clone', async () => {
   const look = async () => `${await cs('body', 'backgroundColor')} ${await ev(`document.querySelectorAll('[data-owt]').length > 100`)}`, a = await look();
   await send('Page.bringToFront'); await send('Emulation.setFocusEmulationEnabled', { enabled: true });

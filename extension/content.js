@@ -1301,7 +1301,7 @@
     const modes = out.map(([el]) => styleMode(el));
     for (const [i, [el, writes, pseudo]] of out.entries()) {
       const s = shown.get(el) || {};
-      for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke') s[p] = v;
+      for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke' || p === 'background-color') s[p] = v;
       shown.set(el, s);
       if (modes[i] !== 'inline' && writeRules(el, writes, pseudo, modes[i] === 'room')) continue;
       writeRules(el, [], pseudo);
@@ -1684,10 +1684,28 @@
     lastFull = performance.now();
     gap = Math.min(2000, Math.max(FULL_PASS_GAP, (lastFull - start) * 5));
   }
+  // The surfaces on screen that show the site's own background, for example
+  // because its CSS has only just arrived.
+  const leftAlone = new WeakSet(); // still their own after a full pass
+  function unthemed() {
+    const found = [];
+    for (const fx of [0.15, 0.5, 0.85]) for (const fy of [0.2, 0.5, 0.8]) {
+      const el = document.elementsFromPoint(innerWidth * fx, innerHeight * fy).find((e) => parse(getComputedStyle(e).backgroundColor)?.a > 0.5);
+      if (el && !shown.get(el)?.['background-color'] && !leftAlone.has(el)) found.push(el);
+    }
+    return found;
+  }
+  // A full pass now if anyone would see the difference. Says if it did one.
+  function fullIfSeen() {
+    if (off || document.hidden || !unthemed().length) return false;
+    fullPass();
+    unthemed().forEach((el) => leftAlone.add(el));
+    return true;
+  }
   // At once if the page is still small, so that no old color shows.
   function fullSoon() {
-    if (gap > FULL_PASS_GAP && lastFull + gap > performance.now()) schedule(null, 'full');
-    else fullPass();
+    if (gap <= FULL_PASS_GAP || lastFull + gap <= performance.now()) fullPass();
+    else if (!fullIfSeen()) schedule(null, 'full');
   }
 
   // ---------- watching for changes ----------
@@ -1820,6 +1838,7 @@
       forgetRules();
       clearTimeout(cssTimer);
       cssTimer = setTimeout(() => schedule(null, 'full'), 500);
+      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; if (fullIfSeen()) clearTimeout(cssTimer); });
     };
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
