@@ -1680,6 +1680,13 @@
     if (!document.documentElement) return;
     cancelAnimationFrame(sheetFrame); sheetFrame = 0;
     const start = performance.now();
+    // Everything waiting for its turn is part of this pass.
+    const was = drawn;
+    drawn = true; // so that Firefox doesn't theme it separately first
+    onMutations(observer.takeRecords());
+    drawn = was;
+    clearTimeout(timer); timer = 0;
+    pendingTrees = new Set(); pendingSingles = new Set(); pendingFull = false;
     processRoots([document.documentElement], { full: true });
     lastFull = performance.now();
     gap = Math.min(2000, Math.max(FULL_PASS_GAP, (lastFull - start) * 5));
@@ -1836,13 +1843,22 @@
     return [...x.symmetricDifference(y)].filter(Boolean).map((k) => '.' + CSS.escape(k));
   }
 
+  // One full pass once nothing has asked for one for this long, or after 2 seconds.
+  let quietTimer = 0, quietBy = 0;
+  function fullWhenQuiet(ms) {
+    const now = performance.now();
+    if (!quietTimer) quietBy = now + 2000;
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { quietTimer = 0; schedule(null, 'full'); }, Math.min(ms, Math.max(0, quietBy - now)));
+  }
+  // Until the full pass that follows `load`.
+  let pageLoading = true;
+
   function watch() {
-    let cssTimer = 0;
     const cssChanged = () => {
       forgetRules();
-      clearTimeout(cssTimer);
-      cssTimer = setTimeout(() => schedule(null, 'full'), 500);
-      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; if (fullIfSeen()) clearTimeout(cssTimer); });
+      fullWhenQuiet(500);
+      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; if (fullIfSeen()) { clearTimeout(quietTimer); quietTimer = 0; } });
     };
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
@@ -1852,6 +1868,7 @@
       sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
     }, { once: true });
     observer = new MutationObserver(onMutations = (records) => {
+      const compared = new Map(); // element -> its attributes that were looked at
       for (const r of records) {
         if (r.type === 'childList') {
           // New CSS (a lazy-loaded stylesheet, CSS-in-JS adding rules) can
@@ -1878,6 +1895,12 @@
         const name = r.attributeName;
         if (IGNORED_ATTRS.test(name)) continue;
         if (SKIP.has(t.tagName)) continue; // never recolored
+        // The first record has the value from before all of them. Some sites set
+        // an attribute and take it off again (jQuery's selectors, on big containers).
+        if (!compared.has(t)) compared.set(t, new Set());
+        if (compared.get(t).has(name)) continue;
+        compared.get(t).add(name);
+        if (!r.attributeNamespace && r.oldValue === t.getAttribute(name)) continue;
         if (t instanceof SVGElement && !SVG_COLOR_ATTRS.has(name)) continue;
         const styleChange = name === 'style' ? styleChangeMatters(r.oldValue, t.getAttribute('style')) : null;
         if (styleChange === false) continue;
@@ -1888,7 +1911,12 @@
           // so those only redo the element itself.
           schedule(t, name === 'style' && styleChange !== 'var' ? 'single' : 'full');
         } else {
-          (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
+          // While loading, sites label their big containers. That rarely changes a
+          // color, and a full pass is coming anyway.
+          if (pageLoading && name !== 'class' && name !== 'style' && t.getElementsByTagName('*').length > 300) {
+            schedule(t, 'single');
+            fullWhenQuiet(500);
+          } else (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
           if (name !== 'style') {
             const tokens = name === 'class' ? classDiff(r.oldValue, t.getAttribute('class')) : [`[${name}`];
             // Elements still being set up get their first pass anyway.
@@ -1994,9 +2022,9 @@
     lastToml = reply.toml;
     // Theme from the start: elements get their colors as the page streams in.
     watch(); fullPass(); watchStates();
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fullSoon, { once: true });
-    // Late stylesheets and fonts can change colors after DOMContentLoaded.
-    window.addEventListener('load', () => schedule(null, 'full'), { once: true });
+    // Late stylesheets can change colors, also after DOMContentLoaded. `load` can take long.
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (!fullIfSeen()) fullWhenQuiet(1000); }, { once: true });
+    window.addEventListener('load', () => { fullWhenQuiet(300); setTimeout(() => { pageLoading = false; }, 2000); }, { once: true });
     // Print the site as it is: themed colors print as pale grey on white
     // (browsers drop backgrounds when printing).
     window.addEventListener('beforeprint', unpaint);
