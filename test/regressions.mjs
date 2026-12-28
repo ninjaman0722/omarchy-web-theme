@@ -182,6 +182,8 @@ const two=(c)=>mk(120,40,x=>{x.fillStyle='#222';x.fillRect(50,10,60,20);x.fillSt
   sizzle: `<body style="${L}"><div id=big>${'<p>x <a href="#">y</a></p>'.repeat(300)}</div>`,
   countload: `<script>N=0;new MutationObserver(r=>{for(const x of r)if(x.target.localName==='p'&&x.target.dataset.owt)N++}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']})</script><link rel=stylesheet href=slow.css><body>${'<p class=k>x</p>'.repeat(1500)}`,
   loadlabel: `<style>.k{background:#fff}#w[data-mode=dark] .k{background:#000;color:#fff}</style><body style="${L}"><img src=slow.svg><div id=w>${'<p class=k>x</p>'.repeat(400)}</div><script>addEventListener('DOMContentLoaded',()=>setTimeout(()=>{was=getComputedStyle(document.querySelector('.k')).backgroundColor;at=document.readyState;w.dataset.mode='dark'},150))</script>`,
+  manylabels: `<style>p{background:#fff}[data-mode=dark] p{background:#000;color:#fff}</style><body style="${L}"><img src="slow2.svg">${('<div class=w>' + '<p>x</p>'.repeat(100) + '</div>').repeat(10)}<script>addEventListener('DOMContentLoaded',()=>setTimeout(()=>{at=document.readyState;was=getComputedStyle(document.querySelector('p')).backgroundColor;N=0;new MutationObserver(r=>{N+=r.length}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']});document.querySelectorAll('.w').forEach(w=>{w.dataset.mode='dark'});setTimeout(()=>{soon=N},200)},150))</script>`,
+  rawlabels: `<style>.b{height:30px}[data-mode=x] .b{background:#fffbe6}</style><body style="${L}"><img src=slow3.svg>${('<div class=w><div class=b>b</div>' + '<i>x</i>'.repeat(100) + '</div>').repeat(10)}<script>addEventListener('DOMContentLoaded',()=>setTimeout(()=>{at=document.readyState;document.querySelectorAll('.w').forEach(w=>{w.dataset.mode='x'});setTimeout(()=>{soon=[...document.querySelectorAll('.b')].filter(b=>getComputedStyle(b).backgroundColor==='rgb(255, 251, 230)').length},250)},150))</script>`,
   windowdrag: `<style>.w{display:inline-block;width:20px;height:20px;overflow:hidden;position:relative}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}.w i::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}</style><body style="${L}"><div id=src style="padding:20px">before some words here <span class=w><i id=ic></i></span> after</div><div id=ed contenteditable style="min-height:80px;border:1px solid">drop here</div>`,
   window: `<style>.w{width:20px;height:20px;overflow:hidden;position:relative;margin:10px}.w i{position:absolute;width:9000px;height:280px;left:-4000px;top:-100px}#wr i{left:-4100px}.w i.s::before{content:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E")}#wm i{background:#444746;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%279000%27%20height%3D%27280%27%3E%3Crect%20x%3D%274000%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23444746%27%2F%3E%3Crect%20x%3D%274100%27%20y%3D%27100%27%20width%3D%2720%27%20height%3D%2720%27%20fill%3D%27%23c5221f%27%2F%3E%3C%2Fsvg%3E") no-repeat}</style><body style="${L}"><div class=w id=wg><i class=s></i></div><div class=w id=wr><i class=s></i></div><div class=w id=wm><i></i></div>`,
   samegrey: `<body style="${L}"><div style="background:#f8fafd;padding:20px"><div id=bar style="background:#f0f4f9;padding:20px"><button id=sb style="background:#f0f4f9;border:0">x</button><button id=sh style="background:#d3dbe5;border:0">y</button></div></div>`,
@@ -200,7 +202,7 @@ const server = http.createServer((q, s) => {
     const r = { p, cors: !!q.headers.origin, referer: q.headers.referer };
     svgLog.push(r);
     if (p === 'sheet.svg') return s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="80">${['#222', '#fff', '#dc2828', '#069'].map((c, i) => `<path fill="${c}" d="M2 ${i * 20 + 2}h16v6h-16z"/>`).join('')}<path fill="#900" d="M12 62h6v6h-6z"/></svg>`);
-    if (p === 'slow.svg') { setTimeout(() => s.end(ICON), 700); return; }
+    if (/^slow\d?\.svg$/.test(p)) { setTimeout(() => s.end(ICON), 700); return; }
     if (p.startsWith('fat')) { s.setHeader('cache-control', 'max-age=600'); return s.end(ICON + `<!--${'x'.repeat(240 * 1024)}-->`); }
     if (p === 'endless.svg') { // doesn't say how big it is
       s.setHeader('access-control-allow-origin', '*');
@@ -927,6 +929,17 @@ await t('a color that hangs on a label set while loading is right in the end', '
   const [at, was, now] = [await ev('at'), await ev('was'), await cs('.k', 'backgroundColor')];
   await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('.k', 'backgroundColor');
   return [at !== 'complete' && now === right && now !== was, `set while ${at}: ${was} -> ${now}, should be ${right}`];
+});
+await t('many small containers labelled at once while loading are redone once', 'manylabels', async () => {
+  await sleep(1500);
+  const [at, was, soon, now] = [await ev('at'), await ev('was'), await ev('soon'), await cs('.w p', 'backgroundColor')];
+  await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('.w p', 'backgroundColor');
+  return [at !== 'complete' && soon < 1000 && now === right && now !== was, `set while ${at}: ${soon} changes, ${was} -> ${now}, should be ${right}`];
+});
+await t('a label set while loading that shows a background of the site is redone at once', 'rawlabels', async () => {
+  await sleep(500);
+  const [at, raw] = [await ev('at'), await ev('soon')];
+  return [at !== 'complete' && raw === 0, `set while ${at}, ${raw} left after 250 ms`];
 });
 await t('a big section replaced by its copy, and focused, keeps the page themed', 'a5clone', async () => {
   const look = async () => `${await cs('body', 'backgroundColor')} ${await ev(`document.querySelectorAll('[data-owt]').length > 100`)}`, a = await look();

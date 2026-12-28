@@ -1725,6 +1725,25 @@
     } else pass();
     return true;
   }
+  // Does something in it, however small, show a background of the site's own?
+  const showsRaw = (root) => [...root.getElementsByTagName('*')].some((el) => {
+    if (shown.get(el)?.['background-color'] || !(el instanceof HTMLElement) || SKIP.has(el.tagName) || /^(IMG|CANVAS)$/.test(el.tagName)) return false;
+    if (!(parse(getComputedStyle(el).backgroundColor)?.a > 0.5)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  });
+  // For changes that rarely recolor what's inside: that waits for the full pass,
+  // unless the next frame shows it can't.
+  const waiting = new Set();
+  function redoLater(el) {
+    schedule(el, 'single');
+    fullWhenQuiet(500);
+    if (!waiting.size) requestAnimationFrame(() => {
+      for (const n of waiting) if (n.isConnected && showsRaw(n)) schedule(n);
+      waiting.clear();
+    });
+    waiting.add(el);
+  }
   // At once if the page is still small, so that no old color shows.
   function fullSoon() {
     if (fullIfSeen()) return;
@@ -1886,6 +1905,7 @@
     }, { once: true });
     observer = new MutationObserver(onMutations = (records) => {
       const compared = new Map(); // element -> its attributes that were looked at
+      let labelled = 0; // elements inside those given other attributes than class and style
       for (const r of records) {
         if (r.type === 'childList') {
           // New CSS (a lazy-loaded stylesheet, CSS-in-JS adding rules) can
@@ -1928,12 +1948,11 @@
           // so those only redo the element itself.
           schedule(t, name === 'style' && styleChange !== 'var' ? 'single' : 'full');
         } else {
-          // While loading, sites label their big containers. That rarely changes a
-          // color, and a full pass is coming anyway.
-          if (pageLoading && name !== 'class' && name !== 'style' && t.getElementsByTagName('*').length > 300) {
-            schedule(t, 'single');
-            fullWhenQuiet(500);
-          } else (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
+          // While loading, sites label their big containers, or many small ones at
+          // once. That rarely changes a color, and a full pass is coming anyway.
+          const inside = pageLoading && name !== 'class' && name !== 'style' && effBg.has(t) ? t.getElementsByTagName('*').length : 0;
+          if (inside && (labelled += inside) > 300) redoLater(t);
+          else (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
           if (name !== 'style') {
             const tokens = name === 'class' ? classDiff(r.oldValue, t.getAttribute('class')) : [`[${name}`];
             // Elements still being set up get their first pass anyway.
