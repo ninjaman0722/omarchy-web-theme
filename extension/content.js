@@ -1010,6 +1010,7 @@
   // our layer first takes a <style> in the page, and that makes React 18
   // rebuild the page and code using styleSheets[0] hit our sheet.
   const RULE_CAP = 500;
+  const RULES_KEPT = 200;
   // Some elements can only have rules. When too many have piled up, a full pass
   // drops the unused ones; a page that really uses that many gets more room.
   let ruleMax = 2000;
@@ -1293,10 +1294,13 @@
     els.forEach(still ? hold : clear);
     if (full) {
       detectBase();
-      // Rules are rebuilt from scratch (drops ones no element uses any more).
-      rules.clear();
-      ruleIds.clear();
-      sheetDirty = true;
+      // Rules no element uses any more are only dropped once there are many: after
+      // replaceSync, Chromium lays out all text on the page again.
+      if (ruleIds.size > RULES_KEPT) {
+        rules.clear();
+        ruleIds.clear();
+        sheetDirty = true;
+      }
     }
     const out = [];
     stateMode = still;
