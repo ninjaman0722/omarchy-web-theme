@@ -1704,15 +1704,22 @@
   }
   // A full pass now if anyone would see the difference. Says if it did one.
   function fullIfSeen() {
-    if (off || document.hidden || !unthemed().length) return false;
-    fullPass();
-    unthemed().forEach((el) => leftAlone.add(el));
+    const found = off || document.hidden ? [] : unthemed();
+    if (!found.length) return false;
+    const pass = () => { fullPass(); unthemed().forEach((el) => leftAlone.add(el)); };
+    // Firefox may have drawn the new CSS already, and would keep that picture up
+    // during a long pass. So there, the big surfaces go first.
+    if (!chrome.dom && document.getElementsByTagName('*').length > 1500) {
+      processRoots([], { singles: found });
+      requestAnimationFrame(() => setTimeout(pass));
+    } else pass();
     return true;
   }
   // At once if the page is still small, so that no old color shows.
   function fullSoon() {
+    if (fullIfSeen()) return;
     if (gap <= FULL_PASS_GAP || lastFull + gap <= performance.now()) fullPass();
-    else if (!fullIfSeen()) schedule(null, 'full');
+    else schedule(null, 'full');
   }
 
   // ---------- watching for changes ----------
@@ -1863,8 +1870,8 @@
     // While the page loads, new CSS is about to be shown for the first time.
     const onSheetLoad = (link) => link.addEventListener('load', () => {
       forgetRules();
-      if (document.readyState !== 'loading') return cssChanged();
       if (!drawn) return fullSoon();
+      if (document.readyState !== 'loading') return cssChanged();
       sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
     }, { once: true });
     observer = new MutationObserver(onMutations = (records) => {
@@ -2021,7 +2028,10 @@
     if (!P) return;
     lastToml = reply.toml;
     // Theme from the start: elements get their colors as the page streams in.
-    watch(); fullPass(); watchStates();
+    watch();
+    detectBase();
+    if (chrome.dom || !fullIfSeen()) fullPass(); // a saved page can be there before the palette
+    watchStates();
     // Late stylesheets can change colors, also after DOMContentLoaded. `load` can take long.
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (!fullIfSeen()) fullWhenQuiet(1000); }, { once: true });
     window.addEventListener('load', () => { fullWhenQuiet(300); setTimeout(() => { pageLoading = false; }, 2000); }, { once: true });
