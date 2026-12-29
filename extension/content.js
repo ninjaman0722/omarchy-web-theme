@@ -349,6 +349,7 @@
       return out;
     }
     const r = rest?.[key];
+    if (r && r[2] !== P && !hovered.has(el) && el !== focused) rest[key] = [orig, out, P]; // the theme changed meanwhile
     return r && r[0] === orig && r[2] === P && fits(r[1]) ? r[1] : out;
   }
 
@@ -755,6 +756,7 @@
 
   const smallBox = (w, h) => w > 0 && w <= 240 && h <= 80;
   const size = (cs) => [parseFloat(cs.width) || 0, parseFloat(cs.height) || 0];
+  const boxSize = (cs) => cs.boxSizing === 'border-box' ? size(cs) : [['Left', 'Right'], ['Top', 'Bottom']].map((sides, i) => sides.reduce((n, k) => n + (parseFloat(cs['padding' + k]) || 0), size(cs)[i]));
   const MASKED = (cs) => /url\(/.test(cs.maskImage) && smallBox(...size(cs));
 
   // A small window onto a huge picture with all of a site's icons (Google Docs):
@@ -808,6 +810,7 @@
     return copy && ['background-image', copy];
   }
 
+  const EMOJI = /^(?=.*(?:\p{Regional_Indicator}|\p{Emoji_Presentation}|\ufe0f))(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
   function planImage(el, out) {
     const cs = getComputedStyle(el), bg = parentEff(el);
     const back = planIcon(cs, el, bg); // a blank image with an icon behind it
@@ -819,7 +822,7 @@
     if (!e?.ink || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
-    } else if (!noDataImages && !/\p{Regional_Indicator}|\p{Extended_Pictographic}/u.test(el.alt)) { // a flag isn't a logo with lettering
+    } else if (!noDataImages && !EMOJI.test(el.alt)) { // a flag isn't a logo with lettering
       // An SVG without a size of its own reports 300 or 150, but is shown as big
       // as there's room for. A copy has a size, so give it that one.
       const sizeless = e.svg && el.width && (el.naturalWidth === 300 || el.naturalHeight === 150);
@@ -854,16 +857,17 @@
 
   // Background, borders and shadow of an element or its ::before/::after, added
   // to `writes`. Returns what's then behind its text. own: parses a color of it.
-  function planBox(el, cs, bg, behind, own, writes, state, empty = () => !el.firstElementChild && !el.textContent.trim()) {
+  function planBox(el, cs, bg, behind, own, writes, state, empty = () => !el.firstElementChild && !el.textContent.trim(), box = () => { const r = boxOf.call(el); return [r.width, r.height]; }) {
+    const small = () => { const [a, b] = box().sort((x, y) => x - y); return a >= 3 && a <= 10 && b <= 48; };
     let eff = behind;
     // A small bar or dot with nothing in it (unread, online) is a sign, not a surface.
-    const mark = bg && Math.min(...size(cs)) <= 10 && empty();
+    const mark = bg && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 && small() && empty();
     if (bg && (MASKED(cs) || (cs.maskImage.includes('url(') && smallWindow(el, cs)))) {
       // An icon cut out of its background color.
       writes.push(['background-color', css(mapFg(bg, eff.orig, eff.mapped), bg.a)]);
     } else if (bg) {
-      let o = mark && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state);
-      if (state) o = steady(el, 'layer', cs.backgroundColor, o, () => true);
+      let o = mark ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state);
+      if (state && !mark && bg.a < 1) o = steady(el, 'layer', cs.backgroundColor, o, () => true);
       writes.push(['background-color', css(o)]);
       eff = { orig: over(bg, eff.orig), mapped: over(o, eff.mapped) };
     }
@@ -992,7 +996,7 @@
       if (pc.content === 'none' || pc.content === 'normal') continue;
       // A badge/tooltip with its own background: its text is judged against
       // that, not the element's.
-      const w = [], peff = planBox(el, pc, parse(pc.backgroundColor), eff, own, w, undefined, () => /^"\s*"$/.test(pc.content));
+      const w = [], peff = planBox(el, pc, parse(pc.backgroundColor), eff, own, w, undefined, () => /^"\s*"$/.test(pc.content), () => boxSize(pc));
       // Such a picture is too big to repaint, so the icon is flipped as it is.
       // On the element: in Google Docs, a filter on ::before isn't drawn.
       if (pc.content.startsWith('url(') && cs.filter === 'none' && pc.filter === 'none' && flips(peff)
@@ -1088,23 +1092,24 @@
     const own = new Set(), standard = [], colors = [];
     for (const r of fromSheets(document, barsIn, readBars).flat()) for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
       const m = sel.trim().match(/^(.*?)::-webkit-scrollbar(-thumb|-track|-corner)?(?![\w-])/);
-      if (!m) { if (!/::/.test(sel) && (r.style.scrollbarColor || r.style.scrollbarWidth)) standard.push(sel); continue; }
+      if (!m) { if (!/::/.test(sel) && [r.style.scrollbarColor, r.style.scrollbarWidth].some((v) => v && !/^(auto|initial|unset)$/.test(v))) standard.push(sel); continue; }
       const on = /(^|[\s>+~])$/.test(m[1]) ? m[1] + '*' : m[1];
       if (!m[2] && ['width', 'height', 'display'].some((p) => r.style.getPropertyValue(p))) own.add(on);
       let bg = r.style.backgroundColor || r.style.background;
       if (!bg) continue;
       try {
-        const x = /^var\((--[\w-]+)/.exec(bg)?.[1], el = x && document.querySelector(on);
-        if (el) bg = getComputedStyle(el).getPropertyValue(x);
+        const x = /^var\((--[\w-]+)/.exec(bg)?.[1];
+        if (x) bg = getComputedStyle(document.querySelector(on) || document.documentElement).getPropertyValue(x);
       } catch { continue; }
-      if (/^\s*(transparent|none|initial|unset)\b/.test(bg) || parse(bg.trim())?.a === 0) continue; // not meant to be seen
+      if (/^\s*(none|initial|unset)\b/.test(bg) || !parse(bg.trim())) continue; // not meant to be seen
       colors.push(`${sel} { background-color: ${m[2] === '-thumb' ? css(P.muted, 1) : 'transparent'} !important; }`);
     }
     // Where a site sets both, the standard properties win.
-    const isStd = usable(standard).join(','), bars = usable(own).filter((sel) => { const el = isStd && document.querySelector(sel); return !el || !el.matches(isStd); });
-    const page = bars.some((sel) => document.documentElement.matches(sel) || document.body?.matches(sel));
+    const isStd = usable(standard).join(','), bars = usable(own).join(',');
+    const its = bars && `:is(${bars})${isStd && `:not(${isStd})`}`;
+    const page = bars && [document.documentElement, document.body].some((el) => el?.matches(its));
     setScrollbar(page ? '' : ours);
-    const text = bars.length ? `@layer owt { ${page && !bars.includes('*') ? `body { ${ours} }` : ''} :is(${bars.join(',')}) { scrollbar-color: auto !important; } ${colors.join('\n')} :root::-webkit-scrollbar, :root::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background-color: ${css(P.bg, 1)} !important; } }` : '';
+    const text = bars ? `@layer owt { ${page && !own.has('*') ? `body { ${ours} }` : ''} ${its} { scrollbar-color: auto !important; } ${colors.join('\n')} :root::-webkit-scrollbar, :root::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background-color: ${css(P.bg, 1)} !important; } }` : '';
     if (text === barText) return;
     barText = text;
     barSheet.replaceSync(text);
