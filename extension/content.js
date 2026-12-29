@@ -1305,6 +1305,7 @@
       }
     }
     const out = [];
+    if (!still) for (const el of els) if (shown.has(el)) delete shown.get(el)['background-color'];
     stateMode = still;
     for (const el of els) plan(el, out);
     undecided.clear();
@@ -1689,9 +1690,19 @@
     baseL = lstar(base);
   }
 
+  // A full pass once what was just done is on screen, unless another one, or
+  // printing, comes first.
+  let nextFrame = 0, nextTimer = 0;
+  function cancelNext() { cancelAnimationFrame(nextFrame); clearTimeout(nextTimer); }
+  function nextFull(pass) {
+    cancelNext();
+    nextFrame = requestAnimationFrame(() => { nextTimer = setTimeout(pass); });
+  }
+
   let sheetFrame = 0;
   function fullPass() {
     if (!document.documentElement) return;
+    cancelNext();
     cancelAnimationFrame(sheetFrame); sheetFrame = 0;
     // Everything waiting for its turn is part of this pass.
     const was = drawn;
@@ -1723,7 +1734,7 @@
     // during a long pass. So there, the big surfaces go first.
     if (!chrome.dom && document.getElementsByTagName('*').length > 1500) {
       processRoots([], { singles: found });
-      requestAnimationFrame(() => setTimeout(pass));
+      nextFull(pass);
     } else pass();
     return true;
   }
@@ -1740,6 +1751,7 @@
   function redoLater(el) {
     schedule(el, 'single');
     fullWhenQuiet(500);
+    if (document.hidden) return; // no next frame there
     if (!waiting.size) requestAnimationFrame(() => {
       for (const n of waiting) if (n.isConnected && showsRaw(n)) schedule(n);
       waiting.clear();
@@ -1953,9 +1965,10 @@
         } else {
           // While loading, sites label their big containers, or many small ones at
           // once. That rarely changes a color, and a full pass is coming anyway.
-          const inside = pageLoading && name !== 'class' && name !== 'style' && effBg.has(t) ? t.getElementsByTagName('*').length : 0;
+          const opens = t.localName === 'dialog' && name === 'open';
+          const inside = pageLoading && !opens && name !== 'class' && name !== 'style' && effBg.has(t) ? t.getElementsByTagName('*').length : 0;
           if (inside && (labelled += inside) > 300) redoLater(t);
-          else (t.localName === 'dialog' && name === 'open' ? scheduleNew : schedule)(t);
+          else (opens ? scheduleNew : schedule)(t);
           if (name !== 'style') {
             const tokens = name === 'class' ? classDiff(r.oldValue, t.getAttribute('class')) : [`[${name}`];
             // Elements still being set up get their first pass anyway.
@@ -2020,8 +2033,11 @@
         const r = el.getBoundingClientRect();
         if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
       }
-      processRoots([], { singles: all.filter((el) => first.has(el)) });
-      requestAnimationFrame(() => setTimeout(fullPass));
+      if (!first.size) fullPass();
+      else {
+        processRoots([], { singles: all.filter((el) => first.has(el)) });
+        nextFull(fullPass);
+      }
     }
     return true;
   }
@@ -2061,6 +2077,7 @@
     window.removeEventListener('focus', refresh);
   }
   function unpaint() {
+    cancelNext();
     const els = [];
     collect(document.documentElement, els, new Set());
     els.forEach(clear);
@@ -2079,6 +2096,7 @@
     watchStates();
     // Late stylesheets can change colors, also after DOMContentLoaded. `load` can take long.
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (!fullIfSeen()) fullWhenQuiet(1000); }, { once: true });
+    if (document.readyState === 'complete') pageLoading = false;
     window.addEventListener('load', () => { fullWhenQuiet(300); setTimeout(() => { pageLoading = false; }, 2000); }, { once: true });
     // Print the site as it is: themed colors print as pale grey on white
     // (browsers drop backgrounds when printing).

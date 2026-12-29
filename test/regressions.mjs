@@ -995,6 +995,23 @@ await t('a theme switch on a long page starts with what is on screen', 'longpage
   const [t0, e0] = log[0].split(/ (?=rgb)/), [t1, e1] = log[1]?.split(/ (?=rgb)/) || [], [t2, e2] = log.at(-1).split(/ (?=rgb)/);
   return [log.length === 3 && t1 !== t0 && e1 === e0 && e2 !== e0 && t2 === t1 && same, `${log.join(' | ')}, as after a full pass: ${same}`];
 });
+await t('printing right after a theme switch still uses the colors of the site', 'longpage', async () => {
+  await ev(`(() => { const was = getComputedStyle(document.querySelector('#top')).backgroundColor; window.atPrint = ''; const f = () => { if (getComputedStyle(document.querySelector('#top')).backgroundColor === was) return setTimeout(f, 1); dispatchEvent(new Event('beforeprint')); setTimeout(() => { atPrint = getComputedStyle(document.querySelector('#top')).backgroundColor + ' ' + getComputedStyle(document.querySelector('#end')).backgroundColor; dispatchEvent(new Event('afterprint')); }, 500); }; f(); })()`);
+  copyFileSync('/usr/share/omarchy/themes/catppuccin-latte/colors.toml', join(ext, 'colors.toml')); await sleep(1800);
+  const p = await ev('atPrint'), now = await cs('#end', 'backgroundColor'); nord(); await sleep(1200);
+  return [p === 'rgb(238, 238, 255) rgb(238, 238, 255)' && now === 'rgb(220, 224, 232)', `${p}, afterwards ${now}`];
+});
+await t('a theme that starts after the page has loaded is not still loading', 'sizzle', async () => {
+  await worker(`chrome.storage.local.set({ disabled: ['${new URL(base).host}'] })`); await send('Page.reload'); await sleep(1200);
+  const off = await cs('body', 'backgroundColor');
+  await worker(`chrome.storage.local.set({ disabled: [] })`); await ev(`dispatchEvent(new Event('focus'))`); await sleep(1200);
+  const on = await cs('body', 'backgroundColor');
+  await ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '#big[data-mode=dark] p { background: #ffd }' })); 0`); await sleep(1200);
+  await ev(`big.dataset.mode = 'dark'; 0`); await sleep(150); const soon = await cs('#big p', 'backgroundColor'); await sleep(1500); const later = await cs('#big p', 'backgroundColor');
+  await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('#big p', 'backgroundColor');
+  const redone = await ev(`new Promise((ok) => { let n = 0; const o = new MutationObserver((r) => { n += r.length; }); o.observe(document.body, { attributes: true, attributeFilter: ['data-owt'] }); big.dataset.mode = 'x'; setTimeout(() => { o.disconnect(); ok(n); }, 1200); })`);
+  return [off === 'rgb(255, 255, 255)' && on === 'rgb(46, 52, 64)' && soon === right && later === right && redone === 0, `${off} -> ${on}; ${soon}, later ${later}, should be ${right}; page itself redone ${redone} times`];
+});
 await t('the keyboard shortcut turns the theme off and on for the site', 'text', async () => {
   const press = async () => { await worker(`(async () => { const [tab] = (await chrome.tabs.query({})).filter((t) => t.url?.startsWith('${base}')); chrome.commands.onCommand.dispatch('toggle-site', tab); })()`); await sleep(1500); return cs('body', 'backgroundColor'); };
   const was = await cs('body', 'backgroundColor'), a = await press(), list = await worker(`chrome.storage.local.get('disabled').then((s) => s.disabled.join())`), b = await press();
