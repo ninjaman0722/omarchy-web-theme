@@ -1912,12 +1912,31 @@
       sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; if (fullIfSeen()) { clearTimeout(quietTimer); quietTimer = 0; } });
     };
     // While the page loads, new CSS is about to be shown for the first time.
-    const onSheetLoad = (link) => link.addEventListener('load', () => {
-      forgetRules();
-      if (!drawn) return fullSoon();
-      if (document.readyState !== 'loading') return cssChanged();
-      sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
-    }, { once: true });
+    // It can be drawn before its `load` event comes, so each frame looks for it too.
+    const coming = new Set();
+    let comingFrame = 0;
+    const checkComing = () => {
+      comingFrame = 0;
+      if (off || !pageLoading) return coming.clear();
+      let came = false;
+      for (const link of coming) if (link.sheet || !link.isConnected) { coming.delete(link); came ||= !!link.sheet; }
+      if (came) { forgetRules(); fullSoon(); }
+      if (coming.size) comingFrame = requestAnimationFrame(checkComing);
+    };
+    const onSheetLoad = (link) => {
+      if (pageLoading && !off && matchMedia(link.media).matches) {
+        coming.add(link);
+        comingFrame ||= requestAnimationFrame(checkComing);
+      }
+      link.addEventListener('error', () => coming.delete(link), { once: true });
+      link.addEventListener('load', () => {
+        coming.delete(link);
+        forgetRules();
+        if (!drawn) return fullSoon();
+        if (document.readyState !== 'loading') return cssChanged();
+        sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
+      }, { once: true });
+    };
     observer = new MutationObserver(onMutations = (records) => {
       const compared = new Map(); // element -> its attributes that were looked at
       let labelled = 0; // elements inside those given other attributes than class and style

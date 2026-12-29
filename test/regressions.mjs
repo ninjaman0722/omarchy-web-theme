@@ -227,6 +227,12 @@ const server = http.createServer((q, s) => {
   }
   if (p.startsWith('raw.css')) { s.setHeader('content-type', 'text/css'); return s.end('#r{background:#fffbe6}'); }
   if (p.startsWith('none.css')) { s.setHeader('content-type', 'text/css'); return s.end('.none{color:red}'); }
+  if (p.startsWith('held.css')) { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('#top{background:#fffbe6;min-height:100vh}'), 400); return; }
+  if (p === 'heldpage') { // counts the pictures drawn with the site's own background, and keeps `load` from being heard
+    s.write(`<!doctype html><head><script>document.addEventListener('load',(e)=>e.stopImmediatePropagation(),true);RAW=0;DRAWN=0;const f=()=>{const c=new MessageChannel();c.port1.onmessage=()=>{const e=document.querySelector('#top');if(!e)return;DRAWN++;if(getComputedStyle(e).backgroundColor==='rgb(255, 251, 230)')RAW++};c.port2.postMessage(0);if(performance.now()<1300)requestAnimationFrame(f)};requestAnimationFrame(f)</script><link rel=stylesheet href="held.css?${Math.random()}"></head><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(3000)}</div>`);
+    setTimeout(() => s.end('<i>end</i>'), 1500);
+    return;
+  }
   if (p.startsWith('grown')) { // small at its first full pass, and still loading when it's big
     const css = (after) => `<link rel=stylesheet href="${p === 'grownraw' && after ? 'raw' : 'none'}.css?${after}" onload="${after}">`;
     s.write(`<!doctype html><script>N=0;new MutationObserver(r=>{for(const x of r)if(x.target.localName==='p')N++}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']})</script><style>body{${L}}p{background:#f6f8fa}</style><body>${css('')}<i id=r style="position:fixed;left:0;top:0;width:90px;height:30px">x</i>`);
@@ -1000,6 +1006,11 @@ await t('printing right after a theme switch still uses the colors of the site',
   copyFileSync('/usr/share/omarchy/themes/catppuccin-latte/colors.toml', join(ext, 'colors.toml')); await sleep(1800);
   const p = await ev('atPrint'), now = await cs('#end', 'backgroundColor'); nord(); await sleep(1200);
   return [p === 'rgb(238, 238, 255) rgb(238, 238, 255)' && now === 'rgb(220, 224, 232)', `${p}, afterwards ${now}`];
+});
+await t('a long page is never drawn with its own background when its CSS arrives', 'heldpage', async () => {
+  const seen = [];
+  for (let i = 0; i < 4; i++) { if (i) await send('Page.reload'); await sleep(3300); seen.push([await ev('RAW'), await ev('DRAWN'), await cs('#top', 'backgroundColor')]); }
+  return [seen.every(([raw, drawn, bg]) => raw === 0 && drawn > 5 && bg !== 'rgb(255, 251, 230)'), `raw of drawn: ${seen.map((x) => x.slice(0, 2).join('/')).join(', ')}`];
 });
 await t('a theme that starts after the page has loaded is not still loading', 'sizzle', async () => {
   await worker(`chrome.storage.local.set({ disabled: ['${new URL(base).host}'] })`); await send('Page.reload'); await sleep(1200);
