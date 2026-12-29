@@ -2010,7 +2010,19 @@
     lastToml = toml;
     P = next;
     icons.forEach(dropPainted); // never used again
-    fullPass();
+    if (document.getElementsByTagName('*').length <= 1500) fullPass();
+    else {
+      // What's on screen first, with everything around it, so that a long page
+      // doesn't change later than the others.
+      const all = [], first = new Set();
+      collect(document.documentElement, all, new Set());
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
+      }
+      processRoots([], { singles: all.filter((el) => first.has(el)) });
+      requestAnimationFrame(() => setTimeout(fullPass));
+    }
     return true;
   }
 
@@ -2101,7 +2113,11 @@
     setCrossIcons(s.crossIcons);
     if (!P) init({ toml: s.toml, enabled: !(s.disabled || []).includes(topHost()) });
   });
-  chrome.storage.onChanged.addListener((ch) => { if (ch.crossIcons) setCrossIcons(ch.crossIcons.newValue); });
+  chrome.storage.onChanged.addListener((ch) => {
+    if (ch.crossIcons) setCrossIcons(ch.crossIcons.newValue);
+    // Another page noticed a theme switch first. Hidden ones ask when looked at.
+    if (ch.toml && P && !off && !document.hidden) switchTheme(ch.toml.newValue);
+  });
   ask();
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus', refresh);

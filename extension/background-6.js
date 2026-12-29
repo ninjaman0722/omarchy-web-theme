@@ -9,11 +9,14 @@
 self.importScripts?.('palette-2.js'); // Firefox gets it from its manifest instead
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  // A visible page asks whether its palette is still current. If not, all of
-  // the tab's frames ask for the new one.
+  // A visible page asks whether its palette is still current. If not, the new one
+  // is saved, which every open page hears of, so that they all change together.
+  // The tab that asked is also told, in case it missed that.
   if (msg?.type === 'owt-check') {
     readPalette().then((toml) => {
-      if (toml !== msg.toml && themeColors(toml)) return chrome.tabs.sendMessage(sender.tab.id, { type: 'owt-refresh' });
+      if (toml === msg.toml || !themeColors(toml)) return;
+      chrome.storage.local.set({ toml });
+      return chrome.tabs.sendMessage(sender.tab.id, { type: 'owt-refresh' });
     }).catch(() => {}); // closed by now
     return;
   }
@@ -36,6 +39,15 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     } catch {} // closed by now
   })();
   return true; // async reply
+});
+
+// The keyboard shortcut does what the popup's switch for the site does. It has no
+// key until one is chosen in the browser's shortcut settings.
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'toggle-site' || !/^https?:/.test(tab?.url)) return;
+  const { host } = new URL(tab.url), { disabled = [] } = await chrome.storage.local.get('disabled');
+  await chrome.storage.local.set({ disabled: disabled.includes(host) ? disabled.filter((h) => h !== host) : [...disabled, host] });
+  chrome.tabs.reload(tab.id);
 });
 
 // Listening is enough to have Firefox wait with an update until it's restarted. A

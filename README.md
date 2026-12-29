@@ -51,6 +51,8 @@ Click the toolbar button for a small popup with two switches:
 - **The site you're on:** turns the theme off or on there and reloads the page. While it's off, the button is grey and the popup is plain dark or light, like the site.
 - **Icons from other servers:** turn this on if a site's icons stay dark (Gmail's do). It's off by default because of what those servers get to see: read [Permissions and privacy](#permissions-and-privacy) first.
 
+There's also a keyboard shortcut for the first one. It has no key until you pick one: go to `chrome://extensions/shortcuts` (in Firefox and Zen: `about:addons`, the gear, **Manage Extension Shortcuts**) and set **Turn the theme on or off for this site**.
+
 If you don't see the button, open the browser's extensions menu (the puzzle piece) and pin it.
 
 ## Update
@@ -141,7 +143,7 @@ Colors are applied through shared style rules and a `data-owt` attribute on each
 
 `./firefox-pack.sh <out.zip>` makes the package for Mozilla's store. It's the same code: only the manifest differs.
 
-The toolbar icon is drawn by `background-5.js` in the current theme's colors. The PNGs are for places that need a fixed image, such as the extensions page, and are made from the drawings in `art/` with `rsvg-convert`.
+The toolbar icon is drawn by `background-6.js` in the current theme's colors. The PNGs are for places that need a fixed image, such as the extensions page, and are made from the drawings in `art/` with `rsvg-convert`.
 
 The tests load a copy of the extension in headless Chromium with a fixed Nord palette, so they don't touch your live one:
 

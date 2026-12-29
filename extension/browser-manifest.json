@@ -1,16 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Web Theme for Omarchy",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Repaints websites with the current Omarchy theme palette.",
   "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background-5.js" },
+  "background": { "service_worker": "background-6.js" },
   "action": {
     "default_title": "Web Theme for Omarchy",
     "default_popup": "popup.html",
     "default_icon": { "16": "icon-16.png", "32": "icon-32.png" }
+  },
+  "commands": {
+    "toggle-site": { "description": "Turn the theme on or off for this site" }
   },
   "content_scripts": [
     {

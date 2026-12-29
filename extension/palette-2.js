@@ -1,9 +1,9 @@
 // Reads a theme's colors.toml, for content.js, the toolbar icon and the popup.
-// Rename this file whenever it changes, like background-5.js: it runs there too.
+// Rename this file whenever it changes, like background-6.js: it runs there too.
 
 // Older themes use other names. The same stand-ins, in the same order, as
 // Omarchy's own omarchy-theme-color.
-var OLD_NAMES = { // var here and below: background-5.js can add this to a page that has it
+var OLD_NAMES = { // var here and below: background-6.js can add this to a page that has it
   background: ['bg', 'color0'], dark_background: ['dark_bg'], lighter_background: ['lighter_bg'],
   foreground: ['fg', 'color7'], light_foreground: ['light_fg', 'color7'], dark_foreground: ['dark_fg', 'color8'],
   muted: ['color8'], selection: ['selection_background', 'color8'],
