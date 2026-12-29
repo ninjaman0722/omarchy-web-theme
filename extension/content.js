@@ -1270,8 +1270,9 @@
   // otherwise start the site's own transition, and the color read back
   // would be a step of that animation instead of the site's real color.
   let off = false; // turned off for this site while the page was open
+  let printing = false;
   function processRoots(roots, { singles = [], still = false, full = false } = {}) {
-    if (off) return;
+    if (off || printing) return;
     const start = performance.now();
     adopt(document); // the page may have replaced its stylesheet list
     if (full) setScrollbar(`scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`);
@@ -1725,23 +1726,25 @@
     }
     return found;
   }
+  // Asked through the prototype, as in `up`.
+  const boxOf = Element.prototype.getBoundingClientRect;
+  function onScreen(el) {
+    const r = boxOf.call(el);
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  }
   // What's on screen, with everything around it, and then the whole page: a long
   // one shows its new colors sooner that way.
   function onScreenFirst(pass) {
     const all = [], first = new Set();
     collect(document.documentElement, all, new Set());
-    for (const el of all) {
-      const r = el.getBoundingClientRect();
-      if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
-    }
+    for (const el of all) if (onScreen(el)) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
     if (!first.size) return pass();
     processRoots([], { singles: all.filter((el) => first.has(el)) });
     nextFull(pass);
   }
   // A full pass now if anyone would see the difference. Says if it did one.
   function fullIfSeen() {
-    const found = off || document.hidden ? [] : unthemed();
-    if (!found.length) return false;
+    if (off || document.hidden || !unthemed().length) return false;
     const pass = () => { fullPass(); unthemed().forEach((el) => leftAlone.add(el)); };
     // Firefox may have drawn the new CSS already, and would keep that picture up
     // during a long pass. So there, what's on screen goes first.
@@ -1753,8 +1756,7 @@
   const showsRaw = (root) => [...root.getElementsByTagName('*')].some((el) => {
     if (shown.get(el)?.['background-color'] || !(el instanceof HTMLElement) || SKIP.has(el.tagName) || /^(IMG|CANVAS)$/.test(el.tagName)) return false;
     if (!(parse(getComputedStyle(el).backgroundColor)?.a > 0.5)) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    return onScreen(el);
   });
   // For changes that rarely recolor what's inside: that waits for the full pass,
   // unless the next frame shows it can't.
@@ -1925,24 +1927,31 @@
     // While the page loads, new CSS is about to be shown for the first time.
     // It can be drawn before its `load` event comes, so each frame looks for it too.
     const coming = new Set();
-    let comingFrame = 0;
+    let comingFrame = 0, comingUntil = 0;
     const checkComing = () => {
       comingFrame = 0;
-      if (off || !pageLoading) return coming.clear();
+      if (off || !pageLoading || performance.now() > comingUntil) return coming.clear();
       let came = false;
       for (const link of coming) if (link.sheet || !link.isConnected) { coming.delete(link); came ||= !!link.sheet; }
-      if (came) { forgetRules(); fullSoon(); }
+      if (came) {
+        forgetRules();
+        if (document.readyState === 'loading') fullSoon();
+        else if (!fullIfSeen()) fullWhenQuiet(500);
+      }
       if (coming.size) comingFrame = requestAnimationFrame(checkComing);
     };
     const onSheetLoad = (link) => {
-      if (pageLoading && !off && matchMedia(link.media).matches) {
+      const look = pageLoading && !off && link.href && !link.disabled && matchMedia(link.media).matches;
+      if (look) {
         coming.add(link);
+        comingUntil = performance.now() + 10000;
         comingFrame ||= requestAnimationFrame(checkComing);
       }
       link.addEventListener('error', () => coming.delete(link), { once: true });
       link.addEventListener('load', () => {
-        coming.delete(link);
+        const done = look && !coming.delete(link); // by a frame
         forgetRules();
+        if (done) return cssChanged();
         if (!drawn) return fullSoon();
         if (document.readyState !== 'loading') return cssChanged();
         sheetFrame ||= requestAnimationFrame(() => { sheetFrame = 0; fullSoon(); });
@@ -2117,8 +2126,8 @@
     window.addEventListener('load', () => { fullWhenQuiet(300); setTimeout(() => { pageLoading = false; }, 2000); }, { once: true });
     // Print the site as it is: themed colors print as pale grey on white
     // (browsers drop backgrounds when printing).
-    window.addEventListener('beforeprint', unpaint);
-    window.addEventListener('afterprint', fullPass);
+    window.addEventListener('beforeprint', () => { unpaint(); printing = true; });
+    window.addEventListener('afterprint', () => { printing = false; fullPass(); });
     // A page can be in view without being focused, next to another window. The
     // top frame checks for all of them, and only while the page is visible.
     chrome.runtime.onMessage.addListener((msg) => { if (msg?.type === 'owt-refresh') refresh(); });

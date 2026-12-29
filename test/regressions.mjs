@@ -57,6 +57,7 @@ const pages = {
     <div id=layer style="background:rgba(213,100,40,0.4);padding:10px">thumbnail-tinted hover layer</div>
     <button id=go style="background:#2da44e;color:#fff">real green button</button>
     <svg width=40 height=30><path id=logo d="M0 0h40v30H0z" fill="#ff0033"/></svg></body>`,
+  clobber: `<style>#end{background:#eef}</style><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(1000)}</div><form><input name=getBoundingClientRect></form><div id=end>end</div>`,
   active: `<style>#b{padding:20px;background:#eee;border:0}#b:active{background:#cf222e}</style><body style="${L}"><button id=b>x</button>`,
   closed: `<body style="${L}"><div id=h></div><script>window.sr=document.getElementById('h').attachShadow({mode:'closed'});sr.innerHTML='<p id=p style="background:#fff;color:#111;padding:9px">closed</p>'</script>`,
   shpseudo: `<body style="${L}"><div id=h></div><script>document.getElementById('h').attachShadow({mode:'open'}).innerHTML='<style>#p::before{content:"NEW";background:#ffffcc;color:#111}</style><p id=p>x</p>'</script>`,
@@ -227,9 +228,9 @@ const server = http.createServer((q, s) => {
   }
   if (p.startsWith('raw.css')) { s.setHeader('content-type', 'text/css'); return s.end('#r{background:#fffbe6}'); }
   if (p.startsWith('none.css')) { s.setHeader('content-type', 'text/css'); return s.end('.none{color:red}'); }
-  if (p.startsWith('held.css')) { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('#top{background:#fffbe6;min-height:100vh}'), 400); return; }
+  if (p.startsWith('held.css')) { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('#top{background:#fffbe6;min-height:100vh}#end{background:#eef}'), 400); return; }
   if (p === 'heldpage') { // counts the pictures drawn with the site's own background, and keeps `load` from being heard
-    s.write(`<!doctype html><head><script>document.addEventListener('load',(e)=>e.stopImmediatePropagation(),true);RAW=0;DRAWN=0;const f=()=>{const c=new MessageChannel();c.port1.onmessage=()=>{const e=document.querySelector('#top');if(!e)return;DRAWN++;if(getComputedStyle(e).backgroundColor==='rgb(255, 251, 230)')RAW++};c.port2.postMessage(0);if(performance.now()<1300)requestAnimationFrame(f)};requestAnimationFrame(f)</script><link rel=stylesheet href="held.css?${Math.random()}"></head><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(3000)}</div>`);
+    s.write(`<!doctype html><head><script>document.addEventListener('load',(e)=>e.stopImmediatePropagation(),true);RAW=0;DRAWN=0;N=0;new MutationObserver((r)=>{for(const x of r)if(x.target.id==='top')N++}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']});const f=()=>{const c=new MessageChannel();c.port1.onmessage=()=>{const e=document.querySelector('#top');if(!e)return;DRAWN++;if(getComputedStyle(e).backgroundColor==='rgb(255, 251, 230)')RAW++};c.port2.postMessage(0);if(performance.now()<1300)requestAnimationFrame(f);else if(!window.END){END=getComputedStyle(document.querySelector('#end')).backgroundColor;WRITES=N}};requestAnimationFrame(f)</script><link rel=stylesheet href="held.css?${Math.random()}"></head><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(3000)}</div><div id=end>end</div>`);
     setTimeout(() => s.end('<i>end</i>'), 1500);
     return;
   }
@@ -1009,8 +1010,19 @@ await t('printing right after a theme switch still uses the colors of the site',
 });
 await t('a long page is never drawn with its own background when its CSS arrives', 'heldpage', async () => {
   const seen = [];
-  for (let i = 0; i < 4; i++) { if (i) await send('Page.reload'); await sleep(3300); seen.push([await ev('RAW'), await ev('DRAWN'), await cs('#top', 'backgroundColor')]); }
-  return [seen.every(([raw, drawn, bg]) => raw === 0 && drawn > 5 && bg !== 'rgb(255, 251, 230)'), `raw of drawn: ${seen.map((x) => x.slice(0, 2).join('/')).join(', ')}`];
+  for (let i = 0; i < 4; i++) { if (i) await send('Page.reload'); await sleep(3300); seen.push(JSON.parse(await ev('JSON.stringify([RAW, DRAWN, END, WRITES])'))); }
+  return [seen.every(([raw, drawn, end, writes]) => raw === 0 && drawn > 5 && end === 'rgb(59, 66, 82)' && writes < 20), `raw of drawn, below the screen, changes: ${seen.map((x) => x.join('/')).join(', ')}`];
+});
+await t('a form field named like a DOM method does not stop a theme switch', 'clobber', async () => {
+  const was = await cs('#end', 'backgroundColor');
+  copyFileSync('/usr/share/omarchy/themes/catppuccin-latte/colors.toml', join(ext, 'colors.toml')); await sleep(1800);
+  const now = await cs('#end', 'backgroundColor'); nord(); await sleep(1800); const back = await cs('#end', 'backgroundColor');
+  return [now === 'rgb(220, 224, 232)' && back === was, `${was} -> ${now} -> ${back}`];
+});
+await t('nothing is themed while the page is being printed', 'clobber', async () => {
+  const v = await ev(`(async () => { dispatchEvent(new Event('beforeprint')); document.head.append(Object.assign(document.createElement('style'), { textContent: '#end{background:#fffbe6}' })); document.body.className = 'x'; document.body.prepend(Object.assign(document.createElement('p'), { textContent: 'new' })); await new Promise((r) => setTimeout(r, 1500)); const c = getComputedStyle(document.querySelector('#end')).backgroundColor + ' ' + document.querySelectorAll('[data-owt]').length; dispatchEvent(new Event('afterprint')); return c; })()`);
+  const after = await cs('#end', 'backgroundColor');
+  return [v === 'rgb(255, 251, 230) 0' && after !== 'rgb(255, 251, 230)', `${v}, afterwards ${after}`];
 });
 await t('a theme that starts after the page has loaded is not still loading', 'sizzle', async () => {
   await worker(`chrome.storage.local.set({ disabled: ['${new URL(base).host}'] })`); await send('Page.reload'); await sleep(1200);
