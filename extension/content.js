@@ -340,17 +340,17 @@
   // And if it didn't change it, neither do we. What's behind it may be another
   // color now, and judged against that it could flip: all the reactions under a
   // Discord message did whenever the pointer crossed it.
-  function steady(el, key, orig, out, fits) {
+  function steady(el, key, orig, out, fits, behind) {
     let rest = restColors.get(el);
     if (!stateMode) {
       if (hovered.has(el) || el === focused) return out;
       if (!rest) restColors.set(el, (rest = {}));
-      rest[key] = [orig, out, P];
+      rest[key] = [orig, out, P, behind];
       return out;
     }
     const r = rest?.[key];
-    if (r && r[2] !== P && !hovered.has(el) && el !== focused) rest[key] = [orig, out, P]; // the theme changed meanwhile
-    return r && r[0] === orig && r[2] === P && fits(r[1]) ? r[1] : out;
+    if (r && r[2] !== P && !hovered.has(el) && el !== focused) rest[key] = [orig, out, P, behind]; // the theme changed meanwhile
+    return r && r[0] === orig && r[2] === P && fits(r[1], r[3]) ? r[1] : out;
   }
 
   // A translucent white/black (or palette fg) layer that turns `from` into
@@ -861,13 +861,13 @@
     const small = () => { const [a, b] = box().sort((x, y) => x - y); return a >= 3 && a <= 10 && b <= 48; };
     let eff = behind;
     // A small bar or dot with nothing in it (unread, online) is a sign, not a surface.
-    const mark = bg && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 && small() && empty();
+    const mark = bg && el.localName !== 'hr' && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 && small() && empty();
     if (bg && (MASKED(cs) || (cs.maskImage.includes('url(') && smallWindow(el, cs)))) {
       // An icon cut out of its background color.
       writes.push(['background-color', css(mapFg(bg, eff.orig, eff.mapped), bg.a)]);
     } else if (bg) {
       let o = mark ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state);
-      if (state && !mark && bg.a < 1) o = steady(el, 'layer', cs.backgroundColor, o, () => true);
+      if (state && !mark && bg.a < 1) o = steady(el, 'layer', cs.backgroundColor, o, (_, was) => Math.abs(lstar(was) - lstar(eff.mapped)) < 12, eff.mapped);
       writes.push(['background-color', css(o)]);
       eff = { orig: over(bg, eff.orig), mapped: over(o, eff.mapped) };
     }
@@ -935,15 +935,16 @@
           // readability check is for text, and would grey them out.
           const flat = over(c, parent.orig);
           const pageColored = contrast(flat, parent.orig) < 1.3;
-          let color = isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped);
+          let color = isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped), against = parent.mapped;
           const solid = solidShape.get(svg);
           const first = !solid?.el.isConnected || solid.el === el;
           // Drawn on top of another shape (a dark page's white play triangle):
           // it has to be readable on that one.
           if (!first && !isChromatic(flat) && contrast(color, solid.mapped) < 2.5 && contrast(flat, solid.orig) >= 2.5 && covers(solid.el, el)) {
             color = mapFg(c, solid.orig, solid.mapped);
+            against = solid.mapped;
           }
-          if (!pageColored) color = steady(el, prop, site, color, (x) => isChromatic(flat) || contrast(x, parent.mapped) >= 3);
+          if (!pageColored) color = steady(el, prop, site, color, (x) => isChromatic(flat) || contrast(x, against) >= 3);
           const write = [prop, css(color, c.a)];
           writes.push(write);
           if (c.a <= 0.5 || /^(g|svg|use)$/.test(el.localName)) continue;
@@ -1024,6 +1025,7 @@
     }
     const caret = parse(cs.caretColor);
     if (caret) writes.push(['caret-color', css(P.fg, 1)]);
+    planBars(el, cs, eff, writes, pseudo);
     if (writes.length || pseudo.length) out.push([el, writes, pseudo]);
   }
 
@@ -1057,7 +1059,7 @@
 
   function adopt(root) {
     if (!sheet) { sheet = new CSSStyleSheet(); setRules([]); }
-    for (const s of [sheet, editorRoots.has(root) && highlightSheet, root === document && barText && barSheet]) {
+    for (const s of [sheet, editorRoots.has(root) && highlightSheet]) {
       if (s && !root.adoptedStyleSheets.includes(s)) root.adoptedStyleSheets.push(s);
     }
   }
@@ -1066,7 +1068,7 @@
   // The scrollbar has its own rule, which stays during a pass: Chromium lays out
   // the whole page again each time scrollbar-color is taken off or put back.
   let scrollbar = '';
-  const setRules = (texts) => sheet.replaceSync(`@layer owt { :root:not(#_#_#_) { ${scrollbar} } ${texts.join('\n')} }`);
+  const setRules = (texts) => sheet.replaceSync(`@layer owt { :root:not(#_#_#_) { ${scrollbar} } ${chrome.dom ? 'body { scrollbar-color: auto; }' : ''} ${texts.join('\n')} }`);
   function setScrollbar(text) {
     if (scrollbar === text) return;
     scrollbar = text;
@@ -1074,46 +1076,27 @@
   }
   // In Chromium, any scrollbar-color switches off the scrollbars a site draws
   // itself (::-webkit-scrollbar) and brings back the wide ones, which moves
-  // everything next to them. So those get our colors through the site's own
-  // selectors. Selectors in stylesheets from another domain can't be read.
-  const barSheet = new CSSStyleSheet(), barsIn = new WeakMap();
-  let barText = '';
-  function readBars(rules, out = []) {
-    for (const r of rules) {
-      if (r instanceof CSSStyleRule) {
-        if (/scrollbar/.test(r.selectorText) || r.style.scrollbarColor || r.style.scrollbarWidth) out.push(r);
-      } else if (r.cssRules?.length && (!r.media || matchMedia(r.media.mediaText).matches)) readBars(r.cssRules, out);
+  // everything next to them. So there, only the page gets it from its root, and
+  // the rest is decided per element (planBars).
+  const drawsBars = (el) => {
+    if (!el || getComputedStyle(el).scrollbarWidth !== 'auto') return false;
+    const bar = getComputedStyle(el, '::-webkit-scrollbar');
+    return bar.width !== 'auto' || bar.display === 'none';
+  };
+  const barColors = () => `${css(P.muted, 1)} ${css(P.bg, 1)}`;
+  function planBars(el, cs, eff, writes, pseudo) {
+    const isPage = el === document.documentElement || el === document.body;
+    if (!chrome.dom || !(isPage || /auto|scroll/.test(cs.overflowX + cs.overflowY))) return;
+    if (!drawsBars(el)) {
+      if (!isPage && (cs.scrollbarColor === 'auto' || cs.scrollbarColor === barColors())) writes.push(['scrollbar-color', barColors()]);
+      return;
     }
-    return out;
-  }
-  function setBars() {
-    const ours = `scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`;
-    if (!chrome.dom) return setScrollbar(ours);
-    const own = new Set(), standard = [], colors = [];
-    for (const r of fromSheets(document, barsIn, readBars).flat()) for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
-      const m = sel.trim().match(/^(.*?)::-webkit-scrollbar(-thumb|-track|-corner)?(?![\w-])/);
-      if (!m) { if (!/::/.test(sel) && [r.style.scrollbarColor, r.style.scrollbarWidth].some((v) => v && !/^(auto|initial|unset)$/.test(v))) standard.push(sel); continue; }
-      const on = /(^|[\s>+~])$/.test(m[1]) ? m[1] + '*' : m[1];
-      if (!m[2] && ['width', 'height', 'display'].some((p) => r.style.getPropertyValue(p))) own.add(on);
-      let bg = r.style.backgroundColor || r.style.background;
-      if (!bg) continue;
-      try {
-        const x = /^var\((--[\w-]+)/.exec(bg)?.[1];
-        if (x) bg = getComputedStyle(document.querySelector(on) || document.documentElement).getPropertyValue(x);
-      } catch { continue; }
-      if (/^\s*(none|initial|unset)\b/.test(bg) || !parse(bg.trim())) continue; // not meant to be seen
-      colors.push(`${sel} { background-color: ${m[2] === '-thumb' ? css(P.muted, 1) : 'transparent'} !important; }`);
+    if (cs.scrollbarColor !== 'auto' && cs.scrollbarColor !== barColors()) return; // the site's own, which wins
+    if (el !== document.documentElement) writes.push(['scrollbar-color', 'auto']);
+    for (const part of ['', '-track', '-track-piece', '-corner', '-thumb']) {
+      const ps = '::-webkit-scrollbar' + part;
+      if (parse(getComputedStyle(el, ps).backgroundColor)) pseudo.push([ps, [['background-color', css(part === '-thumb' ? P.muted : eff.mapped, 1)]]]);
     }
-    // Where a site sets both, the standard properties win.
-    const isStd = usable(standard).join(','), bars = usable(own).join(',');
-    const its = bars && `:is(${bars})${isStd && `:not(${isStd})`}`;
-    const page = bars && [document.documentElement, document.body].some((el) => el?.matches(its));
-    setScrollbar(page ? '' : ours);
-    const text = bars ? `@layer owt { ${page && !own.has('*') ? `body { ${ours} }` : ''} ${its} { scrollbar-color: auto !important; } ${colors.join('\n')} :root::-webkit-scrollbar, :root::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background-color: ${css(P.bg, 1)} !important; } }` : '';
-    if (text === barText) return;
-    barText = text;
-    barSheet.replaceSync(text);
-    adopt(document);
   }
   const addRule = (text) => { if (!sheetDirty) sheet.cssRules[0].insertRule(text, sheet.cssRules[0].cssRules.length); };
   // :not(#_#_#_) matches everything but lifts specificity to (3,1,0).
@@ -1125,7 +1108,7 @@
 
   // Selectors that set a color with !important inside a cascade layer.
   let beatsUs = new WeakMap(); // document or shadow root -> those, as one selector
-  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet && s !== barSheet);
+  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet);
   const selectorsOf = (r) => r.selectorText.includes('&') ? [] : r.selectorText.split(/,(?![^(]*\))/).map((sel) => sel.replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*');
   // What `read` finds in each stylesheet. Files are read once. Scripts add rules
   // to the page's own <style>s, also inside a layer where it doesn't show in the
@@ -1350,7 +1333,7 @@
     if (off || printing) return;
     const start = performance.now();
     adopt(document); // the page may have replaced its stylesheet list
-    if (full) setBars();
+    if (full) setScrollbar(chrome.dom && (drawsBars(document.documentElement) || (getComputedStyle(document.documentElement).scrollbarWidth === 'auto' && drawsBars(document.body))) ? '' : `scrollbar-color: ${barColors()} !important;`);
     const els = [];
     const seen = new Set();
     // Outer ones first: what's inside is judged against the background around it.
@@ -2183,7 +2166,6 @@
     collect(document.documentElement, els, new Set());
     els.forEach(clear);
     setScrollbar('');
-    barSheet.replaceSync(barText = '');
     observer?.takeRecords();
   }
 

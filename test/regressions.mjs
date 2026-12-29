@@ -60,6 +60,10 @@ const pages = {
   clobber: `<style>#end{background:#eef}</style><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(1000)}</div><form><input name=getBoundingClientRect></form><div id=end>end</div>`,
   chat: `<style>body{background:#121214;color:#ddd;margin:0}#pane{background:#1a1a1e;padding:20px}.row{padding:20px;color:#dcdcde}.row:hover{background:rgba(151,151,159,.12)}.re{display:inline-block;padding:6px;background:rgba(151,151,159,.12)}#track{background:rgba(151,151,159,.08)}#fill{background:rgba(151,151,159,.16);width:40%}#pill{width:8px;height:8px;background:#fbfbfb}.dk{background:#fbfbfb}#ic{color:#aeaeb2}</style><body><div id=pill></div><div id=pane><div class=row id=row>hello <span class=re id=re>3</span><i id=hr class=dk style="display:block;height:1px"></i><i id=pad class=dk style="display:block;height:0;padding-top:90px"></i><i id=trk class=dk style="display:block;width:300px;height:6px"></i><svg id=ic width=20 height=20><path id=p fill=currentColor d="M0 0h20v20H0z"/></svg></div><p id=away style="margin-top:200px">x</p><div id=track><div id=fill>20%</div></div></div>`,
   picked: `<style>body{background:#121214;color:#ddd}#row{padding:20px}#row.on{background:#f5c542}#dot{display:block;width:8px;height:8px;background:#fbfbfb}</style><body><div id=row><i id=dot></i>row</div><p id=away style="margin-top:200px">x</p>`,
+  chiprow: `<style>body{background:#121214;color:#ddd}#row{padding:20px}#row.on{background:#f5c542}#chip{display:inline-block;padding:8px;background:rgba(151,151,159,.12)}</style><body><div id=row><span id=chip>3</span></div><p id=away style="margin-top:200px">x</p>`,
+  nobar: `<style>html::-webkit-scrollbar{display:none}</style><body style="${L};height:3000px">x`,
+  barpage: `<style media=print>::-webkit-scrollbar{display:none}</style><style>body::-webkit-scrollbar{width:8px}body::-webkit-scrollbar-thumb{background:#555}#b{height:80px;width:200px;overflow-y:scroll}#b div{height:400px}</style><body style="${L};height:3000px"><div id=b><div>plain</div></div>`,
+  plaque: `<style>body{background:#121214;color:#ddd}#g{fill:#cc0000}#row:hover #g{fill:#886600}#row{padding:20px}</style><body><div id=row><svg id=v width=40 height=40><rect id=g width=40 height=40 /><path id=w fill="#fff" d="M10 10h20v20H10z"/></svg></div><p id=away style="margin-top:200px">x</p>`,
   bars: `<style>#d::-webkit-scrollbar{width:8px}#d::-webkit-scrollbar-thumb{background-color:rgba(0,0,0,0)}#d{scrollbar-width:auto}.s{height:80px;width:200px;overflow-y:scroll}.s div{height:400px}#a::-webkit-scrollbar{width:8px}#a::-webkit-scrollbar-thumb{background-color:var(--t);border-radius:4px}#a{--t:#555}#c::-webkit-scrollbar{width:4px}#c{scrollbar-color:#f00 #0f0}</style><body style="${L}"><div class=s id=a><div>own</div></div><div class=s id=b><div>plain</div></div><div class=s id=c><div>both</div></div><div class=s id=d><div>hidden thumb</div></div>`,
   flag: `<body style="${L}"><img id=logo src="logo2x.svg" width=100><img id=flag src="logo2x.svg" width=100 alt="&#x1F1E7;&#x1F1EA;"><img id=tm src="logo2x.svg" width=100 alt="Acme&trade;">`,
   active: `<style>#b{padding:20px;background:#eee;border:0}#b:active{background:#cf222e}</style><body style="${L}"><button id=b>x</button>`,
@@ -1047,6 +1051,22 @@ await t('scrollbars a site draws itself keep their width', 'bars', async () => {
   await sleep(600); const v = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.s')].map((e) => [e.offsetWidth - e.clientWidth, getComputedStyle(e).scrollbarColor]).concat([getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor, getComputedStyle(d, '::-webkit-scrollbar-thumb').backgroundColor]))`));
   await ev(`dispatchEvent(new Event('beforeprint'))`); const off = await ev(`getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor`); await ev(`dispatchEvent(new Event('afterprint'))`);
   return [v[0][0] === 8 && v[0][1] === 'auto' && v[1][0] === 15 && v[1][1].startsWith('rgb(76, 86, 106)') && v[2][1].startsWith('rgb(255, 0, 0)') && v[3][0] === 8 && v[4] === 'rgb(76, 86, 106)' && v[5] === 'rgba(0, 0, 0, 0)' && off.startsWith('rgb(85, 85, 85)'), `${JSON.stringify(v)}, while printing ${off}`];
+});
+await t('a page with a scrollbar of its own keeps it, and plain ones inside are themed', 'barpage', async () => {
+  await sleep(600); const v = JSON.parse(await ev(`JSON.stringify([innerWidth - document.documentElement.clientWidth, getComputedStyle(document.body, '::-webkit-scrollbar-thumb').backgroundColor, b.offsetWidth - b.clientWidth, getComputedStyle(b).scrollbarColor])`));
+  return [v[0] === 8 && v[1] === 'rgb(76, 86, 106)' && v[2] === 15 && v[3] === 'rgb(76, 86, 106) rgb(46, 52, 64)', JSON.stringify(v)];
+});
+await t('a page that hides its scrollbar keeps it hidden', 'nobar', async () => {
+  await sleep(600); const v = await ev(`innerWidth - document.documentElement.clientWidth`); return [v === 0, `${v} px`];
+});
+await t('a chip does not keep its old color on a row that gets selected', 'chiprow', async () => {
+  const look = () => cs('#chip', 'backgroundColor'), a = await look(); await move(...await mid('#chip')); await ev(`row.classList.add('on')`); await sleep(500); await move(...await mid('#away')); await sleep(300); const b = await look();
+  await ev(`row.replaceWith(row.cloneNode(true))`); await sleep(700); const fresh = await look();
+  return [a !== b && b === fresh, `${a} -> ${b}, a new one ${fresh}`];
+});
+await t('a shape drawn on another stays readable when that one changes', 'plaque', async () => {
+  const a = await cs('#w', 'fill'); await move(...await mid('#row')); const [w, g] = [await cs('#w', 'fill'), await cs('#g', 'fill')];
+  return [ctr(w, g) >= 3, `${a} -> ${w} on ${g}`];
 });
 await t('emoji that are pictures keep their colors', 'flag', async () => {
   await sleep(800); const [logo, flag, tm] = [await cs('#logo', 'content'), await cs('#flag', 'content'), await cs('#tm', 'content')];
