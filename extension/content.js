@@ -1725,17 +1725,28 @@
     }
     return found;
   }
+  // What's on screen, with everything around it, and then the whole page: a long
+  // one shows its new colors sooner that way.
+  function onScreenFirst(pass) {
+    const all = [], first = new Set();
+    collect(document.documentElement, all, new Set());
+    for (const el of all) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
+    }
+    if (!first.size) return pass();
+    processRoots([], { singles: all.filter((el) => first.has(el)) });
+    nextFull(pass);
+  }
   // A full pass now if anyone would see the difference. Says if it did one.
   function fullIfSeen() {
     const found = off || document.hidden ? [] : unthemed();
     if (!found.length) return false;
     const pass = () => { fullPass(); unthemed().forEach((el) => leftAlone.add(el)); };
     // Firefox may have drawn the new CSS already, and would keep that picture up
-    // during a long pass. So there, the big surfaces go first.
-    if (!chrome.dom && document.getElementsByTagName('*').length > 1500) {
-      processRoots([], { singles: found });
-      nextFull(pass);
-    } else pass();
+    // during a long pass. So there, what's on screen goes first.
+    if (!chrome.dom && document.getElementsByTagName('*').length > 1500) onScreenFirst(pass);
+    else pass();
     return true;
   }
   // Does something in it, however small, show a background of the site's own?
@@ -2042,22 +2053,9 @@
     lastToml = toml;
     P = next;
     icons.forEach(dropPainted); // never used again
-    if (document.getElementsByTagName('*').length <= 1500) fullPass();
-    else {
-      // What's on screen first, with everything around it, so that a long page
-      // doesn't change later than the others.
-      const all = [], first = new Set();
-      collect(document.documentElement, all, new Set());
-      for (const el of all) {
-        const r = el.getBoundingClientRect();
-        if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) for (let n = el; n && !first.has(n); n = up(n)) first.add(n);
-      }
-      if (!first.size) fullPass();
-      else {
-        processRoots([], { singles: all.filter((el) => first.has(el)) });
-        nextFull(fullPass);
-      }
-    }
+    // So that a long page doesn't change later than the others.
+    if (document.getElementsByTagName('*').length > 1500) onScreenFirst(fullPass);
+    else fullPass();
     return true;
   }
 
