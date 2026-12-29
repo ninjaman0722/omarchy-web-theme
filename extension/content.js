@@ -337,6 +337,21 @@
     return mapped;
   }
 
+  // And if it didn't change it, neither do we. What's behind it may be another
+  // color now, and judged against that it could flip: all the reactions under a
+  // Discord message did whenever the pointer crossed it.
+  function steady(el, key, orig, out, fits) {
+    let rest = restColors.get(el);
+    if (!stateMode) {
+      if (hovered.has(el) || el === focused) return out;
+      if (!rest) restColors.set(el, (rest = {}));
+      rest[key] = [orig, out, P];
+      return out;
+    }
+    const r = rest?.[key];
+    return r && r[0] === orig && r[2] === P && fits(r[1]) ? r[1] : out;
+  }
+
   // A translucent white/black (or palette fg) layer that turns `from` into
   // roughly `to`. The layer color is always further out than `to`, so the
   // alpha stays in (0, 1].
@@ -360,6 +375,15 @@
     // Visibly different from what's behind it but landed on the same color:
     // step up so the chip/card doesn't vanish into its parent.
     if (same(mapped, parent.mapped) && Math.abs(lstar(flat) - lstar(parent.orig)) >= 1) return stepUp(mapped);
+    // One that stands out more than what it's on keeps doing so, or a poll's
+    // filled part turns darker than the empty one.
+    if (!isChromatic(mapped, BG_CHROMA) && !isChromatic(parent.orig, BG_CHROMA) && !parent.image) {
+      const ahead = (c, b, from) => Math.abs(lstar(c) - lstar(from)) - Math.abs(lstar(b) - lstar(from));
+      if (ahead(flat, parent.orig, base) >= 1 && ahead(mapped, parent.mapped, P.bg) < 1) {
+        const more = mix(parent.mapped, P.fg, 0.12);
+        return contrast(P.fg, more) >= 3.5 ? more : parent.mapped;
+      }
+    }
     return mapped;
   }
 
@@ -795,7 +819,7 @@
     if (!e?.ink || contrast(e.ink, bg.mapped) >= 2.5 || contrast(e.ink, bg.orig) < 3) return;
     if (!e.mixed) {
       if (!isChromatic(e.ink)) out.push([el, [['filter', 'invert(1)']], []]);
-    } else if (!noDataImages) {
+    } else if (!noDataImages && !/\p{Regional_Indicator}|\p{Extended_Pictographic}/u.test(el.alt)) { // a flag isn't a logo with lettering
       // An SVG without a size of its own reports 300 or 150, but is shown as big
       // as there's room for. A copy has a size, so give it that one.
       const sizeless = e.svg && el.width && (el.naturalWidth === 300 || el.naturalHeight === 150);
@@ -830,13 +854,16 @@
 
   // Background, borders and shadow of an element or its ::before/::after, added
   // to `writes`. Returns what's then behind its text. own: parses a color of it.
-  function planBox(el, cs, bg, behind, own, writes, state) {
+  function planBox(el, cs, bg, behind, own, writes, state, empty = () => !el.firstElementChild && !el.textContent.trim()) {
     let eff = behind;
+    // A small bar or dot with nothing in it (unread, online) is a sign, not a surface.
+    const mark = bg && Math.min(...size(cs)) <= 10 && empty();
     if (bg && (MASKED(cs) || (cs.maskImage.includes('url(') && smallWindow(el, cs)))) {
       // An icon cut out of its background color.
       writes.push(['background-color', css(mapFg(bg, eff.orig, eff.mapped), bg.a)]);
     } else if (bg) {
-      const o = mapLayer(bg, eff, state);
+      let o = mark && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state);
+      if (state) o = steady(el, 'layer', cs.backgroundColor, o, () => true);
       writes.push(['background-color', css(o)]);
       eff = { orig: over(bg, eff.orig), mapped: over(o, eff.mapped) };
     }
@@ -885,7 +912,7 @@
         // An icon with its own text color. An inherited one follows its parent.
         if (/^(svg|use|g)$/.test(el.localName) && siteColor !== siteVals.get(up(el))?.color) {
           const c = parse(siteColor);
-          if (c) writes.push(['color', css(mapFg(c, parent.orig, parent.mapped), 1)]);
+          if (c) writes.push(['color', css(steady(el, 'text', siteColor, mapFg(c, parent.orig, parent.mapped), (x) => contrast(x, parent.mapped) >= 3), 1)]);
         }
         const inDefs = el.closest('defs,symbol');
         const svg = el.closest('symbol') || el.ownerSVGElement || el;
@@ -912,6 +939,7 @@
           if (!first && !isChromatic(flat) && contrast(color, solid.mapped) < 2.5 && contrast(flat, solid.orig) >= 2.5 && covers(solid.el, el)) {
             color = mapFg(c, solid.orig, solid.mapped);
           }
+          if (!pageColored) color = steady(el, prop, site, color, (x) => isChromatic(flat) || contrast(x, parent.mapped) >= 3);
           const write = [prop, css(color, c.a)];
           writes.push(write);
           if (c.a <= 0.5 || /^(g|svg|use)$/.test(el.localName)) continue;
@@ -964,7 +992,7 @@
       if (pc.content === 'none' || pc.content === 'normal') continue;
       // A badge/tooltip with its own background: its text is judged against
       // that, not the element's.
-      const w = [], peff = planBox(el, pc, parse(pc.backgroundColor), eff, own, w);
+      const w = [], peff = planBox(el, pc, parse(pc.backgroundColor), eff, own, w, undefined, () => /^"\s*"$/.test(pc.content));
       // Such a picture is too big to repaint, so the icon is flipped as it is.
       // On the element: in Google Docs, a filter on ::before isn't drawn.
       if (pc.content.startsWith('url(') && cs.filter === 'none' && pc.filter === 'none' && flips(peff)
@@ -980,7 +1008,7 @@
     // underneath must be readable against the picture itself: keep it.
     const onPicture = fg && eff.image && contrast(over(fg, eff.orig), eff.orig) < 3;
     if (onPicture) writes.push(['color', siteColor]);
-    else if (fg) writes.push(['color', css(stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), 1)]);
+    else if (fg) writes.push(['color', css(steady(el, 'text', siteColor, stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), (x) => contrast(x, eff.mapped) >= 3), 1)]);
 
     // Focus rings. The browser's own ring (auto) is visible on any color.
     const os = cs.outlineStyle;
@@ -1025,7 +1053,7 @@
 
   function adopt(root) {
     if (!sheet) { sheet = new CSSStyleSheet(); setRules([]); }
-    for (const s of [sheet, editorRoots.has(root) && highlightSheet]) {
+    for (const s of [sheet, editorRoots.has(root) && highlightSheet, root === document && barText && barSheet]) {
       if (s && !root.adoptedStyleSheets.includes(s)) root.adoptedStyleSheets.push(s);
     }
   }
@@ -1040,6 +1068,48 @@
     scrollbar = text;
     sheet.cssRules[0].cssRules[0].style.cssText = text;
   }
+  // In Chromium, any scrollbar-color switches off the scrollbars a site draws
+  // itself (::-webkit-scrollbar) and brings back the wide ones, which moves
+  // everything next to them. So those get our colors through the site's own
+  // selectors. Selectors in stylesheets from another domain can't be read.
+  const barSheet = new CSSStyleSheet(), barsIn = new WeakMap();
+  let barText = '';
+  function readBars(rules, out = []) {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) {
+        if (/scrollbar/.test(r.selectorText) || r.style.scrollbarColor || r.style.scrollbarWidth) out.push(r);
+      } else if (r.cssRules?.length && (!r.media || matchMedia(r.media.mediaText).matches)) readBars(r.cssRules, out);
+    }
+    return out;
+  }
+  function setBars() {
+    const ours = `scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`;
+    if (!chrome.dom) return setScrollbar(ours);
+    const own = new Set(), standard = [], colors = [];
+    for (const r of fromSheets(document, barsIn, readBars).flat()) for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
+      const m = sel.trim().match(/^(.*?)::-webkit-scrollbar(-thumb|-track|-corner)?(?![\w-])/);
+      if (!m) { if (!/::/.test(sel) && (r.style.scrollbarColor || r.style.scrollbarWidth)) standard.push(sel); continue; }
+      const on = /(^|[\s>+~])$/.test(m[1]) ? m[1] + '*' : m[1];
+      if (!m[2] && ['width', 'height', 'display'].some((p) => r.style.getPropertyValue(p))) own.add(on);
+      let bg = r.style.backgroundColor || r.style.background;
+      if (!bg) continue;
+      try {
+        const x = /^var\((--[\w-]+)/.exec(bg)?.[1], el = x && document.querySelector(on);
+        if (el) bg = getComputedStyle(el).getPropertyValue(x);
+      } catch { continue; }
+      if (/^\s*(transparent|none|initial|unset)\b/.test(bg) || parse(bg.trim())?.a === 0) continue; // not meant to be seen
+      colors.push(`${sel} { background-color: ${m[2] === '-thumb' ? css(P.muted, 1) : 'transparent'} !important; }`);
+    }
+    // Where a site sets both, the standard properties win.
+    const isStd = usable(standard).join(','), bars = usable(own).filter((sel) => { const el = isStd && document.querySelector(sel); return !el || !el.matches(isStd); });
+    const page = bars.some((sel) => document.documentElement.matches(sel) || document.body?.matches(sel));
+    setScrollbar(page ? '' : ours);
+    const text = bars.length ? `@layer owt { ${page && !bars.includes('*') ? `body { ${ours} }` : ''} :is(${bars.join(',')}) { scrollbar-color: auto !important; } ${colors.join('\n')} :root::-webkit-scrollbar, :root::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background-color: ${css(P.bg, 1)} !important; } }` : '';
+    if (text === barText) return;
+    barText = text;
+    barSheet.replaceSync(text);
+    adopt(document);
+  }
   const addRule = (text) => { if (!sheetDirty) sheet.cssRules[0].insertRule(text, sheet.cssRules[0].cssRules.length); };
   // :not(#_#_#_) matches everything but lifts specificity to (3,1,0).
   const PAUSE = (id, list) => `[data-owt-nt="${id}"]:not(#_#_#_) { transition-property: ${list} !important; }`;
@@ -1050,7 +1120,7 @@
 
   // Selectors that set a color with !important inside a cascade layer.
   let beatsUs = new WeakMap(); // document or shadow root -> those, as one selector
-  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet);
+  const sheetsOf = (root) => [...root.styleSheets, ...root.adoptedStyleSheets].filter((s) => s !== sheet && s !== barSheet);
   const selectorsOf = (r) => r.selectorText.includes('&') ? [] : r.selectorText.split(/,(?![^(]*\))/).map((sel) => sel.replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*');
   // What `read` finds in each stylesheet. Files are read once. Scripts add rules
   // to the page's own <style>s, also inside a layer where it doesn't show in the
@@ -1275,7 +1345,7 @@
     if (off || printing) return;
     const start = performance.now();
     adopt(document); // the page may have replaced its stylesheet list
-    if (full) setScrollbar(`scrollbar-color: ${css(P.muted, 1)} ${css(P.bg, 1)} !important;`);
+    if (full) setBars();
     const els = [];
     const seen = new Set();
     // Outer ones first: what's inside is judged against the background around it.
@@ -2108,6 +2178,7 @@
     collect(document.documentElement, els, new Set());
     els.forEach(clear);
     setScrollbar('');
+    barSheet.replaceSync(barText = '');
     observer?.takeRecords();
   }
 

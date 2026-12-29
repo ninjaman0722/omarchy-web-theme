@@ -58,6 +58,9 @@ const pages = {
     <button id=go style="background:#2da44e;color:#fff">real green button</button>
     <svg width=40 height=30><path id=logo d="M0 0h40v30H0z" fill="#ff0033"/></svg></body>`,
   clobber: `<style>#end{background:#eef}</style><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(1000)}</div><form><input name=getBoundingClientRect></form><div id=end>end</div>`,
+  chat: `<style>body{background:#121214;color:#ddd;margin:0}#pane{background:#1a1a1e;padding:20px}.row{padding:20px;color:#dcdcde}.row:hover{background:rgba(151,151,159,.12)}.re{display:inline-block;padding:6px;background:rgba(151,151,159,.12)}#track{background:rgba(151,151,159,.08)}#fill{background:rgba(151,151,159,.16);width:40%}#pill{width:8px;height:8px;background:#fbfbfb}#row2{color:#949ba4}#ic{color:#aeaeb2}</style><body><div id=pill></div><div id=pane><div class=row id=row>hello <span class=re id=re>3</span><svg id=ic width=20 height=20><path id=p fill=currentColor d="M0 0h20v20H0z"/></svg></div><p id=away style="margin-top:200px">x</p><div id=track><div id=fill>20%</div></div></div>`,
+  bars: `<style>.s{height:80px;width:200px;overflow-y:scroll}.s div{height:400px}#a::-webkit-scrollbar{width:8px}#a::-webkit-scrollbar-thumb{background-color:var(--t);border-radius:4px}#a{--t:#555}#c::-webkit-scrollbar{width:4px}#c{scrollbar-color:#f00 #0f0}</style><body style="${L}"><div class=s id=a><div>own</div></div><div class=s id=b><div>plain</div></div><div class=s id=c><div>both</div></div>`,
+  flag: `<body style="${L}"><img id=logo src="logo2x.svg" width=100><img id=flag src="logo2x.svg" width=100 alt="&#x1F1E7;&#x1F1EA;">`,
   active: `<style>#b{padding:20px;background:#eee;border:0}#b:active{background:#cf222e}</style><body style="${L}"><button id=b>x</button>`,
   closed: `<body style="${L}"><div id=h></div><script>window.sr=document.getElementById('h').attachShadow({mode:'closed'});sr.innerHTML='<p id=p style="background:#fff;color:#111;padding:9px">closed</p>'</script>`,
   shpseudo: `<body style="${L}"><div id=h></div><script>document.getElementById('h').attachShadow({mode:'open'}).innerHTML='<style>#p::before{content:"NEW";background:#ffffcc;color:#111}</style><p id=p>x</p>'</script>`,
@@ -1023,6 +1026,24 @@ await t('nothing is themed while the page is being printed', 'clobber', async ()
   const v = await ev(`(async () => { dispatchEvent(new Event('beforeprint')); document.head.append(Object.assign(document.createElement('style'), { textContent: '#end{background:#fffbe6}' })); document.body.className = 'x'; document.body.prepend(Object.assign(document.createElement('p'), { textContent: 'new' })); await new Promise((r) => setTimeout(r, 1500)); const c = getComputedStyle(document.querySelector('#end')).backgroundColor + ' ' + document.querySelectorAll('[data-owt]').length; dispatchEvent(new Event('afterprint')); return c; })()`);
   const after = await cs('#end', 'backgroundColor');
   return [v === 'rgb(255, 251, 230) 0' && after !== 'rgb(255, 251, 230)', `${v}, afterwards ${after}`];
+});
+await t('pointing at a row does not recolor what the site leaves alone in it', 'chat', async () => {
+  const look = async () => [await cs('#re', 'backgroundColor'), await cs('#row', 'color'), await cs('#p', 'fill'), await cs('#ic', 'color')].join(' '), bg = () => cs('#row', 'backgroundColor');
+  const a = await look(), a0 = await bg(); await move(...await mid('#row')); const b = await look(), b0 = await bg(); await move(...await mid('#away')); const c = await look();
+  return [a === b && a === c && a0 !== b0, `${a} -> ${b} -> ${c}, the row ${a0} -> ${b0}`];
+});
+await t('the filled part of a bar stands out, and so does a small marker', 'chat', async () => {
+  const a = (v) => +(v.match(/rgba\(216, 222, 233, ([\d.]+)\)/)?.[1] || 0), [track, fill, pill] = [await cs('#track', 'backgroundColor'), await cs('#fill', 'backgroundColor'), await cs('#pill', 'backgroundColor')];
+  return [a(fill) > 0.05 && a(track) > 0 && pill === 'rgb(216, 222, 233)', `track ${track}, filled ${fill}, marker ${pill}`];
+});
+await t('scrollbars a site draws itself keep their width', 'bars', async () => {
+  await sleep(600); const v = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.s')].map((e) => [e.offsetWidth - e.clientWidth, getComputedStyle(e).scrollbarColor]).concat([getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor]))`));
+  await ev(`dispatchEvent(new Event('beforeprint'))`); const off = await ev(`getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor + ' ' + document.adoptedStyleSheets.filter((s) => s.cssRules.length > 1).length`); await ev(`dispatchEvent(new Event('afterprint'))`);
+  return [v[0][0] === 8 && v[0][1] === 'auto' && v[1][0] === 15 && v[1][1].startsWith('rgb(76, 86, 106)') && v[2][1].startsWith('rgb(255, 0, 0)') && v[3] === 'rgb(76, 86, 106)' && off.startsWith('rgb(85, 85, 85)'), `${JSON.stringify(v)}, while printing ${off}`];
+});
+await t('emoji that are pictures keep their colors', 'flag', async () => {
+  await sleep(800); const [logo, flag] = [await cs('#logo', 'content'), await cs('#flag', 'content')];
+  return [/url\(/.test(logo) && flag === 'normal', `logo ${logo.slice(0, 20)}, flag ${flag}`];
 });
 await t('a theme that starts after the page has loaded is not still loading', 'sizzle', async () => {
   await worker(`chrome.storage.local.set({ disabled: ['${new URL(base).host}'] })`); await send('Page.reload'); await sleep(1200);
