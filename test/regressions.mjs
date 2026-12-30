@@ -60,6 +60,8 @@ const pages = {
   clobber: `<style>#end{background:#eef}</style><body style="${L}"><div id=top>${'<p>x <b>y</b></p>'.repeat(1000)}</div><form><input name=getBoundingClientRect></form><div id=end>end</div>`,
   chat: `<style>body{background:#121214;color:#ddd;margin:0}#pane{background:#1a1a1e;padding:20px}.row{padding:20px;color:#dcdcde}.row:hover{background:rgba(151,151,159,.12)}.re{display:inline-block;padding:6px;background:rgba(151,151,159,.12)}#track{background:rgba(151,151,159,.08)}#fill{background:rgba(151,151,159,.16);width:40%}#pill{width:8px;height:8px;background:#fbfbfb}.dk{background:#fbfbfb}#ic{color:#aeaeb2}</style><body><div id=pill></div><div id=pane><div class=row id=row>hello <span class=re id=re>3</span><i id=hr class=dk style="display:block;height:1px"></i><i id=pad class=dk style="display:block;height:0;padding-top:90px"></i><i id=trk class=dk style="display:block;width:300px;height:6px"></i><svg id=ic width=20 height=20><path id=p fill=currentColor d="M0 0h20v20H0z"/></svg></div><p id=away style="margin-top:200px">x</p><div id=track><div id=fill>20%</div></div></div>`,
   picked: `<style>body{background:#121214;color:#ddd}#row{padding:20px}#row.on{background:#f5c542}#dot{display:block;width:8px;height:8px;background:#fbfbfb}</style><body><div id=row><i id=dot></i>row</div><p id=away style="margin-top:200px">x</p>`,
+  mention: `<style>body{background:#1a1a1e;color:#ddd}#row{padding:20px;background:rgba(240,177,50,.08)}#row:hover{background:rgba(240,177,50,.04)}#chip{display:inline-block;padding:8px;background:rgba(151,151,159,.12)}</style><body><div id=row><span id=chip>3</span></div><p id=away style="margin-top:200px">x</p>`,
+  heart: `<style>i{display:block;width:20px;height:20px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='18' cy='18' r='14' fill='%23c02238'/%3E%3C/svg%3E") no-repeat center/contain}</style><body style="background:#000;color:#ddd"><i id=icon></i><i id=emoji data-name="&#x2764;&#xFE0F;"></i>`,
   chiprow: `<style>body{background:#121214;color:#ddd}#row{padding:20px}#row.on{background:#f5c542}#chip{display:inline-block;padding:8px;background:rgba(151,151,159,.12)}</style><body><div id=row><span id=chip>3</span></div><p id=away style="margin-top:200px">x</p>`,
   nobar: `<style>html::-webkit-scrollbar{display:none}</style><body style="${L};height:3000px">x`,
   barpage: `<style media=print>::-webkit-scrollbar{display:none}</style><style>body::-webkit-scrollbar{width:8px}body::-webkit-scrollbar-thumb{background:#555}#b{height:80px;width:200px;overflow-y:scroll}#b div{height:400px}</style><body style="${L};height:3000px"><div id=b><div>plain</div></div>`,
@@ -1067,6 +1069,15 @@ await t('a chip does not keep its old color on a row that gets selected', 'chipr
 await t('a shape drawn on another stays readable when that one changes', 'plaque', async () => {
   const a = await cs('#w', 'fill'); await move(...await mid('#row')); const [w, g] = [await cs('#w', 'fill'), await cs('#g', 'fill')];
   return [ctr(w, g) >= 3, `${a} -> ${w} on ${g}`];
+});
+await t('a faint change on hover stays faint, and leaves the chips on it', 'mention', async () => {
+  const a = (v) => +(v.match(/, ([\d.]+)\)$/)?.[1] ?? 1), look = async () => [await cs('#row', 'backgroundColor'), await cs('#chip', 'backgroundColor')];
+  const [r0, c0] = await look(); await move(...await mid('#row')); const [r1, c1] = await look();
+  return [r0 !== r1 && a(r1) - a(r0) < 0.12 && a(c1) > 0.05, `row ${r0} -> ${r1}, chip ${c0} -> ${c1}`];
+});
+await t('an emoji drawn as a background keeps its color', 'heart', async () => {
+  await sleep(800); const [icon, emoji] = [await cs('#icon', 'backgroundImage'), await cs('#emoji', 'backgroundImage')];
+  return [icon.includes('png') && emoji.includes('svg'), `icon ${icon.slice(0, 34)}, emoji ${emoji.slice(0, 34)}`];
 });
 await t('emoji that are pictures keep their colors', 'flag', async () => {
   await sleep(800); const [logo, flag, tm] = [await cs('#logo', 'content'), await cs('#flag', 'content'), await cs('#tm', 'content')];

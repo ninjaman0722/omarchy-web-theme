@@ -332,7 +332,11 @@
     const r = rest?.[key];
     if (r && r[0] !== orig && same(r[1], mapped)) {
       // Text that's already the foreground has nowhere brighter to go.
-      return mix(mapped, same(mapped, P.fg) ? P.accent : P.fg, 0.2);
+      if (key === 'fg') return mix(mapped, same(mapped, P.fg) ? P.accent : P.fg, 0.2);
+      // About as much as the site changed it: a faint change that turned into a
+      // strong one would flash, and swallow the chips on a row.
+      const [was, now] = [r[0], orig].map((c) => { const x = parse(c); return x ? lstar(over(x, base)) : lstar(base); });
+      return mix(mapped, P.fg, Math.min(0.2, Math.max(0.05, Math.abs(now - was) / 50)));
     }
     return mapped;
   }
@@ -782,6 +786,7 @@
   function planIcon(cs, el, bg) {
     const image = picture(cs);
     if (noDataImages || !image.includes('url(')) return null;
+    if (['data-name', 'aria-label', 'title'].some((a) => EMOJI.test(el.getAttribute(a) || ''))) return null;
     const m = [...image.matchAll(/url\("([^"]+)"\)(?:\s+([\d.]+)(?:dppx|x))?/g)];
     const set = image.startsWith('image-set(');
     if (!m.length || (m.length > 1 && !set) || image.includes('gradient')) return null;
