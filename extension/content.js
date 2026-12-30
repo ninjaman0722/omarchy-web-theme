@@ -868,8 +868,51 @@
   }
 
   const EMOJI = /^(?=.*(?:\p{Regional_Indicator}|\p{Emoji_Presentation}|\ufe0f))(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
+  // Shops blend white photo backgrounds into a white tile. On one we made dark,
+  // the whole photo turns black (and the other way around on a light theme).
+  // The blending can be on the photo, on a box around it, or on an empty layer
+  // over it: that last one has to keep its color.
+  const badBlend = (cs, bg) => cs.mixBlendMode !== 'normal' && flips(bg)
+    && (lstar(bg.mapped) > 50 ? /screen|lighten|color-dodge/ : /multiply|darken|color-burn/).test(cs.mixBlendMode);
+
+  // Text over a photo or video that's an element of its own (a banner). It isn't
+  // recolored, so everything see-through on top of it keeps its colors as well.
+  // Found through the box around both, which is no bigger than the picture.
+  const photoIn = new WeakMap(); // box -> its picture
+  function notePhoto(el) {
+    const r = boxOf.call(el);
+    if (r.width < 150 || r.height < 80) return null;
+    const cs = getComputedStyle(el);
+    // Other images may have see-through parts that the page's color shows through.
+    if (el.localName === 'img' && cs.objectFit !== 'cover' && !/\.(jpe?g|avif)\b/i.test(el.currentSrc || el.src)) return null;
+    if (cs.visibility !== 'visible' || cs.opacity < 0.5 || cs.mixBlendMode !== 'normal') return null;
+    let box = null;
+    for (let p = up(el), i = 0; p && i < 12 && p !== document.body && p !== document.documentElement; p = up(p), i++) {
+      const b = boxOf.call(p);
+      if (b.width > r.width + 8 || b.height > r.height + 8) break;
+      if (b.width && b.height) box = p;
+    }
+    if (!box?.textContent.trim() || photoIn.get(box) === el) return null;
+    photoIn.set(box, el);
+    return box;
+  }
+  const hasPhoto = (el) => { const p = photoIn.get(el); return !!p?.isConnected && el.contains(p); };
+  // One that gets its size or address later.
+  let photosLoaded = new Set();
+  function onPhotoLoad({ target: el }) {
+    if (el.localName !== 'img' && el.localName !== 'video') return;
+    if (!photosLoaded.size) requestAnimationFrame(() => {
+      const els = photosLoaded;
+      photosLoaded = new Set();
+      if (!off && chrome.runtime?.id) for (const x of els) { const box = x.isConnected && notePhoto(x); if (box) schedule(box); }
+    });
+    photosLoaded.add(el);
+  }
+
   function planImage(el, out) {
     const cs = getComputedStyle(el), bg = parentEff(el);
+    if (badBlend(cs, bg)) return out.push([el, [['mix-blend-mode', 'normal']], []]);
+    if (bg.photo) return;
     const back = planIcon(cs, el, bg); // a blank image with an icon behind it
     if (back) return out.push([el, [back], []]);
     if (cs.filter !== 'none') return; // the site adjusts it itself
@@ -923,6 +966,11 @@
   function planBox(el, cs, bg, behind, own, writes, state, empty = () => !el.firstElementChild && !el.textContent.trim(), box = () => { const r = boxOf.call(el); return [r.width, r.height]; }) {
     const small = () => { const [a, b] = box().sort((x, y) => x - y); return a >= 3 && a <= 10 && b <= 48; };
     let eff = behind;
+    if (behind.photo && !(bg?.a >= TRANSLUCENT)) return behind;
+    if (badBlend(cs, behind)) {
+      if (bg && empty()) return behind;
+      writes.push(['mix-blend-mode', 'normal']);
+    }
     // A small bar or dot with nothing in it (unread, online) is a sign, not a surface.
     const mark = bg && el.localName !== 'hr' && !isChromatic(bg) && contrast(over(bg, eff.orig), eff.orig) >= 7 && small() && empty();
     if (bg && (MASKED(cs) || (cs.maskImage.includes('url(') && smallWindow(el, cs)))) {
@@ -979,6 +1027,7 @@
         if (el.closest('mask,clipPath')) return;
         const siteColor = siteValue(el, 'color', cs.color);
         noteSite(el, 'color', siteColor, cs.color);
+        if (parent.photo) return;
         // An icon with its own text color. An inherited one follows its parent.
         if (/^(svg|use|g)$/.test(el.localName) && siteColor !== siteVals.get(up(el))?.color) {
           const c = parse(siteColor);
@@ -1045,13 +1094,14 @@
     noteSite(el, 'color', siteColor, csColor);
     // currentColor resolves to whatever color we gave an ancestor.
     const own = (raw) => parse(raw === csColor ? siteColor : raw);
-    const eff = planBox(el, cs, bg, behind, own, writes, (x) => stateful(el, 'bg', cs.backgroundColor, x));
+    let eff = planBox(el, cs, bg, behind, own, writes, (x) => stateful(el, 'bg', cs.backgroundColor, x));
+    if (hasPhoto(el)) eff = { ...eff, image: true, photo: true };
     effBg.set(el, eff);
 
     const pseudo = [];
     if (el.localName === 'input' || el.localName === 'textarea') {
       const c = el.placeholder && parse(getComputedStyle(el, '::placeholder').color);
-      if (c) pseudo.push(['::placeholder', [['color', css(mapFg(c, eff.orig, eff.mapped), 1)]]]);
+      if (c && !eff.photo) pseudo.push(['::placeholder', [['color', css(mapFg(c, eff.orig, eff.mapped), 1)]]]);
     }
     // The sheet over the page behind a dialog. Dark ones work on any theme.
     if ((el.popover || el.localName === 'dialog') && el.matches(':popover-open, :modal')) {
@@ -1070,14 +1120,14 @@
         && !el.firstElementChild && !el.textContent.trim() && smallWindow(el, cs)) writes.push(['filter', 'invert(1) hue-rotate(180deg)']);
       // Inherited pseudo text only needs its own color on its own background.
       const pfg = own(pc.color);
-      if (pfg && (peff.orig !== eff.orig || pc.color !== csColor)) w.push(['color', css(mapFg(pfg, peff.orig, peff.mapped), 1)]);
+      if (pfg && !peff.photo && (peff.orig !== eff.orig || pc.color !== csColor)) w.push(['color', css(mapFg(pfg, peff.orig, peff.mapped), 1)]);
       if (w.length) pseudo.push([ps, w]);
     }
 
     const fg = parse(siteColor);
     // On a picture, text the site made unreadable against the solid colors
     // underneath must be readable against the picture itself: keep it.
-    const onPicture = fg && eff.image && contrast(over(fg, eff.orig), eff.orig) < 3;
+    const onPicture = fg && (eff.photo || (eff.image && contrast(over(fg, eff.orig), eff.orig) < 3));
     if (onPicture) writes.push(['color', siteColor]);
     else if (fg) writes.push(['color', css(steady(el, 'text', siteColor, stateful(el, 'fg', siteColor, (isPicked(el, siteColor) ? mapPicked : mapFg)(fg, eff.orig, eff.mapped)), (x) => contrast(x, eff.mapped) >= 3), 1)]);
 
@@ -1429,6 +1479,7 @@
         sheetDirty = true;
       }
     }
+    if (!still) for (const el of els) if (el.localName === 'img' || el.localName === 'video') { const box = notePhoto(el); if (box && !seen.has(box)) schedule(box); }
     const out = [];
     if (!still) for (const el of els) if (shown.has(el)) delete shown.get(el)['background-color'];
     stateMode = still;
@@ -1762,6 +1813,7 @@
     listen(document);
     for (const type of ['pointerdown', 'click', 'keydown']) document.addEventListener(type, onCommand, true);
     for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'dragend']) document.addEventListener(type, onPress, { capture: true, passive: true });
+    for (const type of ['load', 'loadedmetadata']) document.addEventListener(type, onPhotoLoad, true); // they don't bubble
     document.addEventListener('copy', onCopy, true);
     document.addEventListener('cut', onCopy, true);
     document.addEventListener('dragstart', onDragStart, true);

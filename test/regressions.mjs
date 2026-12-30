@@ -25,6 +25,13 @@ const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
 const pages = {
+  shop: `<style>body{background:#fff;color:#111}.card{position:relative;width:300px;height:200px;margin:4px;float:left}.card>img{position:absolute;inset:0;width:300px;height:200px;object-fit:cover}.over{position:absolute;top:0;left:0;width:260px}.none>img{object-fit:contain}
+    .tile{background:#fff;width:120px;height:90px;padding:6px;clear:both}.tile img{width:100px;height:80px;mix-blend-mode:multiply}</style>
+    <div class=card id=card><img id=ph><div class=over><h3 id=head style="margin:0">Up to 50% off</h3><a id=scrim style="background:rgba(255,255,255,.3)">sale</a> <b id=btn style="display:inline-block;background:#fff;color:#111;padding:4px">Buy</b> <svg width=16 height=16><path id=ic fill="#111" d="M0 0h16v16z"/></svg></div></div>
+    <div class="card none"><img id=see><div class=over><h3 id=plain>on a see-through picture</h3></div></div>
+    <div class=tile id=tile><img id=prod></div><div class=tile><div id=wrap style="mix-blend-mode:multiply">10% off</div></div>
+    <div class=tile style="position:relative"><i id=lay style="position:absolute;inset:0;background:#f7f7f7;mix-blend-mode:multiply"></i></div><div><img id=late style="width:300px;height:0;object-fit:cover"><p id=cap>caption below</p></div>
+    <script>const c=document.createElement('canvas');c.width=300;c.height=200;const x=c.getContext('2d');x.fillStyle='#bff';x.fillRect(0,0,300,200);const u=c.toDataURL('image/jpeg');for(const i of ['ph','see','late'])document.getElementById(i).src=u;x.fillStyle='#fff';x.fillRect(0,0,300,200);x.fillStyle='#c33';x.fillRect(120,70,60,60);prod.src=c.toDataURL('image/jpeg')</script>`,
   labels: `<style>body{background:#0d1117;color:#e6edf3}span,i,div{display:inline-block;padding:4px}.l{background:rgba(var(--l-r),var(--l-g),var(--l-b),.18);color:var(--t);border:1px solid rgba(var(--l-r),var(--l-g),var(--l-b),.3)}
     .two{background-image:linear-gradient(90deg,var(--g1),var(--g2));-webkit-background-clip:text;color:transparent}.btn{background:#1f6feb}</style>
     <span class=l id=g1 style="--l-r:21;--l-g:156;--l-b:132;--t:#3dd6b9">verified</span> <span class=l id=g2 style="--l-r:162;--l-g:238;--l-b:239;--t:#a2eeef">enhancement</span>
@@ -1086,6 +1093,17 @@ await t('labels, tags and charts keep their hues', 'labels', async () => {
   const palette = ['191, 97, 106', '213, 150, 122', '235, 203, 139', '163, 190, 140', '136, 192, 208', '129, 161, 193', '180, 142, 173'];
   for (const [id, v] of [['btn', await bg('btn')], ['va', await bg('va')], ['ico', await cs('#ico', 'fill')]]) if (!palette.some((p) => v.includes(p))) bad.push(`${id} should follow the theme: ${v}`);
   if (hue(await bg('grey')) !== hue('rgb(59, 66, 82)')) bad.push('panel ' + await bg('grey'));
+  return [!bad.length, bad.join(', ') || 'ok'];
+});
+await t('photos blended into a white tile stay visible, text over a banner readable', 'shop', async () => {
+  await sleep(300);
+  const bad = [], is = async (id, p, want, not) => { const v = await cs('#' + id, p); if ((v === want) === !!not) bad.push(`${id} ${p} ${v}`); };
+  await is('prod', 'mixBlendMode', 'normal'); await is('wrap', 'mixBlendMode', 'normal'); await is('lay', 'backgroundColor', 'rgb(247, 247, 247)'); await is('lay', 'mixBlendMode', 'multiply'); await is('tile', 'backgroundColor', 'rgb(255, 255, 255)', true);
+  await is('head', 'color', 'rgb(17, 17, 17)'); await is('scrim', 'backgroundColor', 'rgba(255, 255, 255, 0.3)'); await is('ic', 'fill', 'rgb(17, 17, 17)');
+  if (ctr(await cs('#btn', 'color'), await cs('#btn', 'backgroundColor')) < 3) bad.push('button text');
+  await is('btn', 'backgroundColor', 'rgb(255, 255, 255)', true);
+  await is('plain', 'color', FG); await is('cap', 'color', FG);
+  const [x, y] = await mid('#head'); await move(x, y); await sleep(200); await is('head', 'color', 'rgb(17, 17, 17)');
   return [!bad.length, bad.join(', ') || 'ok'];
 });
 await t('scrollbars a site draws itself keep their width', 'bars', async () => {
