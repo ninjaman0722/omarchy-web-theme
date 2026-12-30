@@ -227,6 +227,8 @@
     if (!style || el === document.documentElement || el === document.body) return false;
     const c = parse(el.style[prop]);
     if ((c ? css(c) !== css(parse(computed) || {}) : !PICKED_VAR.test(style)) || el.closest('pre,code')) return false;
+    // A button with a color of its own is the site's design. One without text can be a swatch.
+    if (c && (el.localName === 'input' || (el.localName === 'button' && el.textContent.trim()))) return false;
     return c ? 'color' : 'variable';
   }
   // Scripts also write tints there that say nothing (YouTube's, from thumbnails),

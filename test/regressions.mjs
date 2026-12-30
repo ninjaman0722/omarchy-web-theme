@@ -38,7 +38,7 @@ const pages = {
     <span id=s1 style="background:#69d100;color:#111">a</span> <span id=s2 style="background:#009966;color:#fff">b</span> <span id=s3 style="background:#3cb371;color:#fff">c</span>
     <table><tr><td id=p1 style="background:#ffe6dd;color:#222">pale<td id=p2 style="background:#d9eff5;color:#222">pale</table> <b class=two id=two style="--g1:#2ecc71;--g2:#e67e22">role</b>
     <svg id=big width=300 height=150><path id=c1 fill="#2ecc71" d="M0 0h90v90z"/><path id=c2 fill="#1abc9c" d="M99 0h90v90z"/></svg><svg width=16 height=16><path id=ico fill="#2ecc71" d="M0 0h16v16z"/></svg>
-    <div class=btn id=btn style="margin:3px">site's own</div> <div id=va style="--brand:var(--x);--x:blue;background:var(--brand)">var</div><div id=grey style="background:#161b22">panel</div>`,
+    <div class=btn id=btn style="margin:3px">site's own</div> <button id=go style="background:#2da44e;color:#fff">Go</button> <button id=sw style="background:#2ecc71"></button> <div id=va style="--brand:var(--x);--x:blue;background:var(--brand)">var</div><div id=grey style="background:#161b22">panel</div>`,
   roles: `<style>body{background:#1a1a1e;color:#ddd}.row{padding:6px}.row:hover{background:rgba(151,151,159,.12)}.ok{color:#2ecc71}</style>
     <div class=row><span id=dev style="color:rgb(46,204,113)"><b id=in>Dev</b></span></div><span id=old style="color:rgb(31,139,76)">Former</span>
     <span id=mod style="color:rgb(52,152,219)">Mod</span> <span id=con style="color:rgb(231,76,60)">Con</span> <span id=don style="color:rgb(230,126,34)">Don</span>
@@ -1088,10 +1088,10 @@ await t('labels, tags and charts keep their hues', 'labels', async () => {
   for (const [id, h] of [['g1', 169], ['g2', 181]]) near(id + ' text', await cs('#' + id, 'color'), h);
   if (num(await bg('g1'))[3] !== 0.18) bad.push('label no longer see-through ' + await bg('g1'));
   for (const id of ['s1', 's2', 's3', 'p1', 'p2']) { const c = ctr(await cs('#' + id, 'color'), await bg(id)); if (c < 3) bad.push(`${id} text ${c.toFixed(1)}:1`); }
-  near('chart', await cs('#c1', 'fill'), 145); near('chart 2', await cs('#c2', 'fill'), 168);
+  near('swatch', await bg('sw'), 145); near('chart', await cs('#c1', 'fill'), 145); near('chart 2', await cs('#c2', 'fill'), 168);
   const stops = (await cs('#two', 'backgroundImage')).match(/rgba?\([^)]*\)/g); near('stop 1', stops[0], 145); near('stop 2', stops[1], 28);
   const palette = ['191, 97, 106', '213, 150, 122', '235, 203, 139', '163, 190, 140', '136, 192, 208', '129, 161, 193', '180, 142, 173'];
-  for (const [id, v] of [['btn', await bg('btn')], ['va', await bg('va')], ['ico', await cs('#ico', 'fill')]]) if (!palette.some((p) => v.includes(p))) bad.push(`${id} should follow the theme: ${v}`);
+  for (const [id, v] of [['btn', await bg('btn')], ['go', await bg('go')], ['va', await bg('va')], ['ico', await cs('#ico', 'fill')]]) if (!palette.some((p) => v.includes(p))) bad.push(`${id} should follow the theme: ${v}`);
   if (hue(await bg('grey')) !== hue('rgb(59, 66, 82)')) bad.push('panel ' + await bg('grey'));
   return [!bad.length, bad.join(', ') || 'ok'];
 });
