@@ -25,6 +25,10 @@ const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
 const pages = {
+  roles: `<style>body{background:#1a1a1e;color:#ddd}.row{padding:6px}.row:hover{background:rgba(151,151,159,.12)}.ok{color:#2ecc71}</style>
+    <div class=row><span id=dev style="color:rgb(46,204,113)"><b id=in>Dev</b></span></div><span id=old style="color:rgb(31,139,76)">Former</span>
+    <span id=mod style="color:rgb(52,152,219)">Mod</span> <span id=con style="color:rgb(231,76,60)">Con</span> <span id=don style="color:rgb(230,126,34)">Don</span>
+    <span id=css class=ok>site's own</span> <span id=va style="--k:#e74c3c;color:var(--k)">var</span> <pre><span id=code style="color:#d73a49">let</span></pre>`,
   big: `<body style="background:#fff;color:#111">${'<div>x</div>'.repeat(500)}</body>`,
   text: `<body style="background:#fff"><p id=strong style="color:#111">strong</p><p id=sec style="color:#666">sec</p><p id=dim style="color:#888">dim</p></body>`,
   svg: `<body style="background:#fff"><svg width=100 height=100><defs><linearGradient id=g><stop offset=0 stop-color=red /><stop offset=1 stop-color=blue /></linearGradient></defs><rect id=r width=100 height=100 fill="url(#g)"/></svg></body>`,
@@ -1048,6 +1052,18 @@ await t('a marker stays visible on a row that gets selected', 'picked', async ()
   const was = await cs('#dot', 'backgroundColor'); await move(...await mid('#dot')); await ev(`row.classList.add('on')`); await sleep(500); await move(...await mid('#away')); await sleep(300);
   const [dot, row] = [await cs('#dot', 'backgroundColor'), await cs('#row', 'backgroundColor')];
   return [ctr(dot, row) >= 3, `${was} -> ${dot} on ${row}`];
+});
+await t('colors people picked (Discord roles) keep their hue', 'roles', async () => {
+  const hue = (s) => { const [r, g, b] = s.match(/[\d.]+/g).map(Number), M = Math.max(r, g, b), d = M - Math.min(r, g, b); return d ? ((M === r ? (g - b) / d : M === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360 : -1; };
+  const bg = await cs('body', 'backgroundColor'), want = { dev: 145, in: 145, old: 145, mod: 204, con: 6, don: 28 }, got = {}, bad = [];
+  for (const [id, h] of Object.entries(want)) { const v = got[id] = await cs('#' + id, 'color'); if (Math.abs((hue(v) - h + 540) % 360 - 180) > 12 || ctr(v, bg) < 3) bad.push(id + ' ' + v); }
+  if (got.dev === 'rgb(46, 204, 113)') bad.push('not toned');
+  if (got.dev === got.old) bad.push('two greens became one');
+  const [x, y] = await mid('#dev'); await move(x, y); await sleep(200);
+  if (await cs('#dev', 'color') !== got.dev) bad.push('flips on hover');
+  const [css, code] = [await cs('#css', 'color'), await cs('#code', 'color')];
+  if (code !== RED || css !== 'rgb(136, 192, 208)') bad.push(`site colors: ${css} ${code}`);
+  return [!bad.length, bad.join(', ') || JSON.stringify(got)];
 });
 await t('scrollbars a site draws itself keep their width', 'bars', async () => {
   await sleep(600); const v = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.s')].map((e) => [e.offsetWidth - e.clientWidth, getComputedStyle(e).scrollbarColor]).concat([getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor, getComputedStyle(d, '::-webkit-scrollbar-thumb').backgroundColor]))`));

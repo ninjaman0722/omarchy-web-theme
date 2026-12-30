@@ -79,6 +79,7 @@
     let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
     return { h: (h * 60 + 360) % 360, s, l };
   }
+  const chroma = (c) => (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)) / 255;
   // A color counts as an accent if it is clearly colorful, not grey-ish.
   // minChroma is higher for backgrounds: sites tint dark surfaces with
   // content-derived colors (YouTube's ambient mode), and a navy panel is
@@ -138,6 +139,7 @@
     p.hues = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta']
       .filter((k) => v[k])
       .map((k) => ({ c: hex(v[k]), h: hsl(hex(v[k])).h }));
+    p.vivid = Math.max(0.2, ...p.hues.map((x) => chroma(x.c)));
     p.textChoices = [p.fg, p.fg2, p.bg, p.sunken];
     return p;
   }
@@ -198,6 +200,28 @@
     const best = (l) => l.reduce((a, b) => (contrast(b, newBg) > contrast(a, newBg) ? b : a));
     const x = best(P.textChoices);
     return contrast(x, newBg) >= 3 ? x : best([x, hex('#ffffff'), hex('#000000')]);
+  }
+
+  // A color someone picked (a Discord role, a calendar): two of them must not
+  // become one, or green turn cyan because that's nearer in this theme. It keeps
+  // its hue, is at most as vivid as the theme's own colors, and readable.
+  function mapPicked(c, origBg, newBg) {
+    const flat = over(c, origBg), y = lum(flat);
+    const grey = Math.round(255 * (y <= 0.0031308 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055));
+    const toned = mix(flat, { r: grey, g: grey, b: grey }, Math.max(0, 1 - P.vivid / chroma(flat)));
+    const enough = Math.min(3.5, Math.max(3, contrast(flat, origBg)));
+    const ladder = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map((t) => mix(toned, hex(lstar(newBg) > 50 ? '#000000' : '#ffffff'), t));
+    return ladder.find((x) => contrast(x, newBg) >= enough) || ladder.find((x) => contrast(x, newBg) >= 3) || mapFg(c, origBg, newBg);
+  }
+  // Those are written on the element itself; a site's design is in its stylesheets.
+  // Not in code: syntax colors are written there too, and belong to the theme.
+  const picked = new WeakSet(); // elements with such a text color, also an inherited one
+  function isPicked(el, siteColor) {
+    const c = parse(siteColor), mine = c && el.hasAttribute('style') && parse(el.style.color), p = up(el);
+    const yes = c && isChromatic(c) && (mine ? css(mine) === css(c) && !el.closest('pre,code')
+      : picked.has(p) && siteVals.get(p)?.color === siteColor);
+    picked[yes ? 'add' : 'delete'](el);
+    return yes;
   }
 
   function mapBorder(c, origBg, newBg) {
@@ -1019,7 +1043,7 @@
     // underneath must be readable against the picture itself: keep it.
     const onPicture = fg && eff.image && contrast(over(fg, eff.orig), eff.orig) < 3;
     if (onPicture) writes.push(['color', siteColor]);
-    else if (fg) writes.push(['color', css(steady(el, 'text', siteColor, stateful(el, 'fg', siteColor, mapFg(fg, eff.orig, eff.mapped)), (x) => contrast(x, eff.mapped) >= 3), 1)]);
+    else if (fg) writes.push(['color', css(steady(el, 'text', siteColor, stateful(el, 'fg', siteColor, (isPicked(el, siteColor) ? mapPicked : mapFg)(fg, eff.orig, eff.mapped)), (x) => contrast(x, eff.mapped) >= 3), 1)]);
 
     // Focus rings. The browser's own ring (auto) is visible on any color.
     const os = cs.outlineStyle;
