@@ -13,8 +13,8 @@ var OLD_NAMES = { // var here and below: background-6.js can add this to a page 
 
 // The theme file's text, for the toolbar icon and the popup. '' if it can't be
 // read: content.js treats an empty palette as "do nothing".
-// Firefox add-ons can't read a file outside their package, so there it comes from
-// firefox-host.sh. One answer serves everyone who asks within half a second.
+// Firefox add-ons can't read a file outside their package, so there it has to come
+// from a separate program, which this version doesn't ship. One answer serves everyone who asks within half a second.
 var asked = null;
 var readPalette = () => (chrome.runtime.sendNativeMessage && chrome.runtime.getBrowserInfo
   ? asked ||= chrome.runtime.sendNativeMessage('ninjaman0722.web_theme', 0).finally(() => setTimeout(() => { asked = null; }, 500))
