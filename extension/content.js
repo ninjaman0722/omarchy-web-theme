@@ -202,24 +202,43 @@
     return contrast(x, newBg) >= 3 ? x : best([x, hex('#ffffff'), hex('#000000')]);
   }
 
-  // A color someone picked (a Discord role, a calendar): two of them must not
-  // become one, or green turn cyan because that's nearer in this theme. It keeps
-  // its hue, is at most as vivid as the theme's own colors, and readable.
-  function mapPicked(c, origBg, newBg) {
-    const flat = over(c, origBg), y = lum(flat);
-    const grey = Math.round(255 * (y <= 0.0031308 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055));
-    const toned = mix(flat, { r: grey, g: grey, b: grey }, Math.max(0, 1 - P.vivid / chroma(flat)));
-    const enough = Math.min(3.5, Math.max(3, contrast(flat, origBg)));
-    const ladder = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map((t) => mix(toned, hex(lstar(newBg) > 50 ? '#000000' : '#ffffff'), t));
-    return ladder.find((x) => contrast(x, newBg) >= enough) || ladder.find((x) => contrast(x, newBg) >= 3) || mapFg(c, origBg, newBg);
+  // A color someone picked (a Discord role, a GitHub label, a line in a chart):
+  // two of them must not become one, or green turn cyan because that's nearer in
+  // this theme. It keeps its hue, is at most as vivid as the theme's own colors,
+  // and stands out from what's behind it (enough: the contrast to reach).
+  function tone(c, newBg, enough) {
+    const y = lum(c), v = Math.round(255 * (y <= 0.0031308 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055));
+    const toned = mix(c, { r: v, g: v, b: v }, Math.max(0, 1 - P.vivid / chroma(c)));
+    const end = hex(lstar(newBg) > 50 ? '#000000' : '#ffffff');
+    return [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map((t) => mix(toned, end, t)).find((x) => contrast(x, newBg) >= enough);
   }
-  // Those are written on the element itself; a site's design is in its stylesheets.
+  const mapPicked = (c, origBg, newBg) => {
+    const flat = over(c, origBg);
+    return tone(flat, newBg, Math.min(3.5, Math.max(3, contrast(flat, origBg)))) || tone(flat, newBg, 3) || mapFg(c, origBg, newBg);
+  };
+  const tonePicked = (c, origBg, newBg) => tone(c, newBg, Math.min(1.5, contrast(c, origBg))) || c;
+
+  // Those are written on the element itself, as a color or as a variable its
+  // stylesheet uses (GitHub: --label-r:215). A site's design is in its stylesheets.
   // Not in code: syntax colors are written there too, and belong to the theme.
+  const PICKED_VAR = /(?:^|[;\s])--[\w-]+:\s*(?:#[0-9a-f]{3}|rgba?\(\s*\d|hsla?\(\s*\d|oklch\(\s*[\d.])|(?:^|[;\s])--[\w-]+-r:\s*\d/i;
+  function picksOwn(el, prop, computed) {
+    const style = el.getAttribute('style');
+    if (!style || el === document.documentElement || el === document.body) return false;
+    const c = parse(el.style[prop]);
+    if ((c ? css(c) !== css(parse(computed) || {}) : !PICKED_VAR.test(style)) || el.closest('pre,code')) return false;
+    return c ? 'color' : 'variable';
+  }
+  // Scripts also write tints there that say nothing (YouTube's, from thumbnails),
+  // and pale panels. In a table a pale color does say something.
+  function picksLayer(el, c, computed) {
+    const how = picksOwn(el, 'backgroundColor', computed);
+    return how === 'variable' || (!!how && c.a >= TRANSLUCENT && (!signal(c, true) || !!el.closest('td,th')));
+  }
   const picked = new WeakSet(); // elements with such a text color, also an inherited one
   function isPicked(el, siteColor) {
-    const c = parse(siteColor), mine = c && el.hasAttribute('style') && parse(el.style.color), p = up(el);
-    const yes = c && isChromatic(c) && (mine ? css(mine) === css(c) && !el.closest('pre,code')
-      : picked.has(p) && siteVals.get(p)?.color === siteColor);
+    const c = parse(siteColor), p = up(el);
+    const yes = c && isChromatic(c) && (siteVals.get(p)?.color === siteColor && !(el.hasAttribute('style') && el.style.color) ? picked.has(p) : picksOwn(el, 'color', siteColor));
     picked[yes ? 'add' : 'delete'](el);
     return yes;
   }
@@ -236,10 +255,10 @@
   const COLOR_TOKEN = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g;
   // See-through stops are glows/shades, not accents (same rule as backgrounds).
   const mapStop = (c) => mapBg(c, c.a < TRANSLUCENT);
-  const mapGradient = (str) =>
+  const mapGradient = (str, map = mapStop) =>
     str.replace(COLOR_TOKEN, (tok) => {
       const c = parse(tok);
-      return c ? css(mapStop(c), c.a) : tok;
+      return c ? css(map(c), c.a) : tok;
     });
 
   // Zero-blur shadows are outlines (rings); blurred light ones are glows.
@@ -430,16 +449,24 @@
 
   // Except red and green, see-through or pale: those say removed/added (diffs)
   // or failed/passed. Returns how strongly to tint, or 0.
-  function signal(c) {
-    const { h, l } = hsl(c), chroma = (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)) / 255;
-    if (!(h < 12 || h > 345 || (h > 100 && h < 160))) return 0;
-    if (c.a < TRANSLUCENT ? chroma < 0.3 : c.a < 1 || l < 0.78 || chroma < 0.05) return 0;
-    return Math.min(0.4, Math.max(0.15, c.a < 1 ? c.a : chroma * 1.5));
+  // Colors someone picked always say something.
+  function signal(c, own) {
+    const { h, l } = hsl(c), d = chroma(c);
+    if (!own && !(h < 12 || h > 345 || (h > 100 && h < 160))) return 0;
+    if (c.a < TRANSLUCENT ? d < 0.3 : c.a < 1 || l < 0.78 || d < 0.05) return 0;
+    return Math.min(0.4, Math.max(own ? 0.18 : 0.15, c.a < 1 ? c.a : d * (own ? 2.5 : 1.5)));
   }
 
   // What to write for a background, given what's behind it.
-  function mapLayer(c, parent, state = (x) => x) {
-    const flat = over(c, parent.orig), t = signal(c);
+  function mapLayer(c, parent, state = (x) => x, own = false) {
+    const flat = over(c, parent.orig), t = signal(c, own);
+    if (own && (t || (c.a >= TRANSLUCENT && isChromatic(flat, BG_CHROMA)))) {
+      if (!t) return { ...state(tonePicked(flat, parent.orig, parent.mapped)), a: c.a };
+      // A pale one is a faint layer of its full color.
+      const low = Math.min(c.r, c.g, c.b), full = (x) => Math.round((x - low) / chroma(c));
+      const hue = state(tone(chroma(c) < 0.3 ? { r: full(c.r), g: full(c.g), b: full(c.b), a: 1 } : { ...c, a: 1 }, parent.mapped, 1.5) || c);
+      return c.a < 1 ? { ...hue, a: t } : mix(parent.mapped, hue, t);
+    }
     if (!t) return surfaceOut(state(mapSurface(flat, parent, c.a < TRANSLUCENT)), c.a, flat, parent.mapped);
     const hue = state(nearestHue(c));
     return c.a < 1 ? { ...hue, a: t } : mix(parent.mapped, hue, t);
@@ -874,6 +901,12 @@
     return y.width > 0 && x.left <= y.left && x.top <= y.top && x.right >= y.right && x.bottom >= y.bottom;
   }
 
+  // A chart, map or picture, not an icon: its colors tell things apart.
+  function isDrawing(el) {
+    const r = (el.ownerSVGElement || el).getBoundingClientRect();
+    return r.width >= 160 && r.height >= 100;
+  }
+
   // The color of the sheet behind a dialog. If it's fading in, the final one.
   function backdropColor(el) {
     const now = getComputedStyle(el, '::backdrop').backgroundColor;
@@ -896,21 +929,23 @@
       // An icon cut out of its background color.
       writes.push(['background-color', css(mapFg(bg, eff.orig, eff.mapped), bg.a)]);
     } else if (bg) {
-      let o = mark ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state);
+      let o = mark ? mapFg(bg, eff.orig, eff.mapped) : mapLayer(bg, eff, state, picksLayer(el, bg, cs.backgroundColor));
       if (state && !mark && bg.a < 1) o = steady(el, 'layer', cs.backgroundColor, o, (_, was) => Math.abs(lstar(was) - lstar(eff.mapped)) < 12, eff.mapped);
       writes.push(['background-color', css(o)]);
       eff = { orig: over(bg, eff.orig), mapped: over(o, eff.mapped) };
     }
     const image = cs.backgroundImage === 'none' ? '' : picture(cs);
     if (image.includes('gradient')) {
-      writes.push(['background-image', mapGradient(cs.backgroundImage)]);
+      const mine = picksOwn(el, 'backgroundImage', ''), before = eff; // a role in two colors
+      const map = (c) => (mine && c.a >= TRANSLUCENT && isChromatic(c) ? (cs.webkitBackgroundClip === 'text' ? mapPicked : tonePicked)({ ...c, a: 1 }, before.orig, before.mapped) : mapStop(c));
+      writes.push(['background-image', mapGradient(cs.backgroundImage, map)]);
       // Text sits on the gradient, so judge it against the gradient's
       // average color (white on a blue-purple button), not the page.
       const stops = [...cs.backgroundImage.matchAll(COLOR_TOKEN)].map((m) => parse(m[0])).filter(Boolean);
       if (stops.length) {
         eff = {
           orig: average(stops.map((c) => over(c, eff.orig))),
-          mapped: average(stops.map((c) => over({ ...mapStop(c), a: c.a }, eff.mapped))),
+          mapped: average(stops.map((c) => over({ ...map(c), a: c.a }, eff.mapped))),
         };
       }
     } else if (image.includes('url(')) {
@@ -922,7 +957,8 @@
     }
     if (cs.borderWidth !== '0px') for (const [prop, wProp, cProp] of BORDERS) {
       const c = cs[wProp] !== '0px' && own(cs[cProp]);
-      if (c) writes.push([prop, css(mapBorder(c, eff.orig, eff.mapped), 1)]);
+      if (c && isChromatic({ ...c, a: 1 }) && picksOwn(el, prop, cs[cProp])) writes.push([prop, css(over({ ...tonePicked({ ...c, a: 1 }, eff.orig, eff.mapped), a: c.a }, eff.mapped), 1)]);
+      else if (c) writes.push([prop, css(mapBorder(c, eff.orig, eff.mapped), 1)]);
     }
     if (cs.boxShadow !== 'none') writes.push(['box-shadow', mapShadow(cs.boxShadow, eff)]);
     return eff;
@@ -965,7 +1001,7 @@
           // readability check is for text, and would grey them out.
           const flat = over(c, parent.orig);
           const pageColored = contrast(flat, parent.orig) < 1.3;
-          let color = isChromatic(flat) ? nearestHue(flat) : mapFg(c, parent.orig, parent.mapped), against = parent.mapped;
+          let color = isChromatic(flat) ? (own && isDrawing(el) ? tonePicked(flat, parent.orig, parent.mapped) : nearestHue(flat)) : mapFg(c, parent.orig, parent.mapped), against = parent.mapped;
           const solid = solidShape.get(svg);
           const first = !solid?.el.isConnected || solid.el === el;
           // Drawn on top of another shape (a dark page's white play triangle):

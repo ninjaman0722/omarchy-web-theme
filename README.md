@@ -96,6 +96,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 ## What it leaves alone
 
 - **Photos, video, canvas and the browser's own tooltips** keep their colors. The one exception: decorative "ambient" glows around videos (like YouTube's ambient mode) are hidden, because they'd show as a dark block.
+- **Colors that mean something.** Discord roles, GitHub labels, calendar entries and chart lines keep their own hue, so you can still tell them apart. They're only toned to fit the theme, so a color picker or a product's color swatches aren't exact.
 - **What you write.** In rich-text editors (mail, comment boxes, wikis) nothing is written into your text. Text you gave a color is repainted on screen only.
 - **Printing and copying** use the site's own colors. Text you drag goes without colors, unless you move it inside an editor.
 

@@ -25,6 +25,13 @@ const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
 const pages = {
+  labels: `<style>body{background:#0d1117;color:#e6edf3}span,i,div{display:inline-block;padding:4px}.l{background:rgba(var(--l-r),var(--l-g),var(--l-b),.18);color:var(--t);border:1px solid rgba(var(--l-r),var(--l-g),var(--l-b),.3)}
+    .two{background-image:linear-gradient(90deg,var(--g1),var(--g2));-webkit-background-clip:text;color:transparent}.btn{background:#1f6feb}</style>
+    <span class=l id=g1 style="--l-r:21;--l-g:156;--l-b:132;--t:#3dd6b9">verified</span> <span class=l id=g2 style="--l-r:162;--l-g:238;--l-b:239;--t:#a2eeef">enhancement</span>
+    <span id=s1 style="background:#69d100;color:#111">a</span> <span id=s2 style="background:#009966;color:#fff">b</span> <span id=s3 style="background:#3cb371;color:#fff">c</span>
+    <table><tr><td id=p1 style="background:#ffe6dd;color:#222">pale<td id=p2 style="background:#d9eff5;color:#222">pale</table> <b class=two id=two style="--g1:#2ecc71;--g2:#e67e22">role</b>
+    <svg id=big width=300 height=150><path id=c1 fill="#2ecc71" d="M0 0h90v90z"/><path id=c2 fill="#1abc9c" d="M99 0h90v90z"/></svg><svg width=16 height=16><path id=ico fill="#2ecc71" d="M0 0h16v16z"/></svg>
+    <div class=btn id=btn style="margin:3px">site's own</div> <div id=va style="--brand:var(--x);--x:blue;background:var(--brand)">var</div><div id=grey style="background:#161b22">panel</div>`,
   roles: `<style>body{background:#1a1a1e;color:#ddd}.row{padding:6px}.row:hover{background:rgba(151,151,159,.12)}.ok{color:#2ecc71}</style>
     <div class=row><span id=dev style="color:rgb(46,204,113)"><b id=in>Dev</b></span></div><span id=old style="color:rgb(31,139,76)">Former</span>
     <span id=mod style="color:rgb(52,152,219)">Mod</span> <span id=con style="color:rgb(231,76,60)">Con</span> <span id=don style="color:rgb(230,126,34)">Don</span>
@@ -1064,6 +1071,22 @@ await t('colors people picked (Discord roles) keep their hue', 'roles', async ()
   const [css, code] = [await cs('#css', 'color'), await cs('#code', 'color')];
   if (code !== RED || css !== 'rgb(136, 192, 208)') bad.push(`site colors: ${css} ${code}`);
   return [!bad.length, bad.join(', ') || JSON.stringify(got)];
+});
+await t('labels, tags and charts keep their hues', 'labels', async () => {
+  const num = (s) => s.match(/[\d.]+/g).map(Number), hue = (s) => { const [r, g, b] = num(s), M = Math.max(r, g, b), d = M - Math.min(r, g, b); return d ? ((M === r ? (g - b) / d : M === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360 : -1; };
+  const bad = [], near = (what, v, h) => { if (Math.abs((hue(v) - h + 540) % 360 - 180) > 14) bad.push(`${what} ${v}`); };
+  const bg = (id) => cs('#' + id, 'backgroundColor');
+  for (const [id, h] of [['g1', 169], ['g2', 181], ['s1', 90], ['s2', 160], ['s3', 147]]) near(id, await bg(id), h);
+  const [warm, cool] = [num(await bg('p1')), num(await bg('p2'))]; if (warm[0] <= warm[2] || cool[0] >= cool[2] - 20) bad.push(`pale cells ${warm} / ${cool}`);
+  for (const [id, h] of [['g1', 169], ['g2', 181]]) near(id + ' text', await cs('#' + id, 'color'), h);
+  if (num(await bg('g1'))[3] !== 0.18) bad.push('label no longer see-through ' + await bg('g1'));
+  for (const id of ['s1', 's2', 's3', 'p1', 'p2']) { const c = ctr(await cs('#' + id, 'color'), await bg(id)); if (c < 3) bad.push(`${id} text ${c.toFixed(1)}:1`); }
+  near('chart', await cs('#c1', 'fill'), 145); near('chart 2', await cs('#c2', 'fill'), 168);
+  const stops = (await cs('#two', 'backgroundImage')).match(/rgba?\([^)]*\)/g); near('stop 1', stops[0], 145); near('stop 2', stops[1], 28);
+  const palette = ['191, 97, 106', '213, 150, 122', '235, 203, 139', '163, 190, 140', '136, 192, 208', '129, 161, 193', '180, 142, 173'];
+  for (const [id, v] of [['btn', await bg('btn')], ['va', await bg('va')], ['ico', await cs('#ico', 'fill')]]) if (!palette.some((p) => v.includes(p))) bad.push(`${id} should follow the theme: ${v}`);
+  if (hue(await bg('grey')) !== hue('rgb(59, 66, 82)')) bad.push('panel ' + await bg('grey'));
+  return [!bad.length, bad.join(', ') || 'ok'];
 });
 await t('scrollbars a site draws itself keep their width', 'bars', async () => {
   await sleep(600); const v = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.s')].map((e) => [e.offsetWidth - e.clientWidth, getComputedStyle(e).scrollbarColor]).concat([getComputedStyle(a, '::-webkit-scrollbar-thumb').backgroundColor, getComputedStyle(d, '::-webkit-scrollbar-thumb').backgroundColor]))`));
