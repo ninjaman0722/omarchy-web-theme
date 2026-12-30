@@ -131,6 +131,7 @@
     const surface = (c) => contrast(c, p.fg) >= 3 && Math.abs(lstar(c) - lstar(p.bg)) < 40;
     if (!surface(p.selection)) p.selection = mix(p.bg, p.fg, 0.2);
     if (!surface(p.raised)) p.raised = mix(p.bg, p.fg, 0.08);
+    if (!v.muted && !surface(p.muted)) p.muted = mix(p.bg, p.fg, 0.3); // a theme may set only the basic colors
     // Some themes' raised color is (nearly) the background itself; cards
     // would disappear.
     if (Math.abs(lstar(p.raised) - lstar(p.bg)) < 2) p.raised = mix(p.bg, p.selection, 0.35);

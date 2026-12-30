@@ -1079,6 +1079,11 @@ await t('an emoji drawn as a background keeps its color', 'heart', async () => {
   await sleep(800); const [icon, emoji] = [await cs('#icon', 'backgroundImage'), await cs('#emoji', 'backgroundImage')];
   return [icon.includes('png') && emoji.includes('svg'), `icon ${icon.slice(0, 34)}, emoji ${emoji.slice(0, 34)}`];
 });
+await t('a theme with only the basic colors has no glaring mid tones', 'bars', async () => {
+  writeFileSync(join(ext, 'colors.toml'), 'background = "#1a1b26"\nforeground = "#a9b1d6"\naccent = "#7aa2f7"\nred = "#f7768e"\n'); await sleep(2000);
+  const c = (await cs('#b', 'scrollbarColor')).match(/rgb\([^)]*\)/g) || []; nord(); await sleep(1500);
+  return [c.length === 2 && ctr(c[0], c[1]) > 1.3 && ctr(c[0], c[1]) < 4, `muted ${c[0]} on ${c[1]}`];
+});
 await t('emoji that are pictures keep their colors', 'flag', async () => {
   await sleep(800); const [logo, flag, tm] = [await cs('#logo', 'content'), await cs('#flag', 'content'), await cs('#tm', 'content')];
   return [/url\(/.test(logo) && /url\(/.test(tm) && flag === 'normal', `logo ${logo.slice(0, 20)}, flag ${flag}`];
