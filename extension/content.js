@@ -296,11 +296,21 @@
   // child can see through any number of overridden ancestors.
   const shown = new WeakMap(); // el -> {prop: value its children inherit right now}
   const siteVals = new WeakMap(); // el -> {prop: site's own computed value}
+  const siteBorders = new WeakMap(); // el -> {prop: the site's own border color, parsed}
+  const siteBg = new WeakMap();   // el -> the site's own background, parsed
 
   function siteValue(el, prop, computed) {
-    const p = up(el);
+    let p = el.assignedSlot || up(el); // slotted into a component, it inherits from there
+    while (p && shown.has(p) && !(prop in shown.get(p))) p = p.assignedSlot || up(p); // see passesOn
     if (p && shown.get(p)?.[prop] === computed) return siteVals.get(p)?.[prop] ?? computed;
     return computed;
+  }
+
+  // Most icons get no text color of their own: once the elements around them
+  // are written, they hand down the color those got, not the one read just now.
+  function passesOn(el) {
+    const s = shown.get(el), v = siteVals.get(el), from = siteVals.get(el.assignedSlot || up(el));
+    if (s && v && from) for (const prop of ['color', 'fill', 'stroke']) if (prop in s && s[prop] === v[prop] && v[prop] === from[prop]) delete s[prop];
   }
 
   // Called while planning, before anything is written for this pass.
@@ -313,11 +323,20 @@
     s[prop] = computed;
   }
 
+  // The same for `background-color: inherit` and borders, which rarely are: if
+  // it's exactly what we gave the parent, it's the parent's own color.
+  const given = new WeakMap(); // el -> {prop: [what we wrote, the site's own], ...}
+  function inherited(el, prop, c) {
+    const g = c && given.get(el.assignedSlot || up(el))?.[prop];
+    return g && same(g[0], c) && Math.abs(g[0].a - c.a) < 0.01 ? g[1] : c;
+  }
+
   function clear(el) {
     // Sheet-styled elements: dropping the marker attribute reveals the site's
     // own colors for just this element. (Toggling the whole generated sheet
     // instead restyles every element on the page, twice per pass.)
     el.removeAttribute('data-owt');
+    given.delete(el);
     const props = applied.get(el);
     if (!props) return;
     for (const [p, v, prio, ours] of props) {
@@ -942,12 +961,14 @@
   const undecided = new Map();      // svg -> page-colored writes seen before a solid shape, in this pass
 
   function covers(a, b) {
+    noteSize(b);
     const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
     return y.width > 0 && x.left <= y.left && x.top <= y.top && x.right >= y.right && x.bottom >= y.bottom;
   }
 
   // A chart, map or picture, not an icon: its colors tell things apart.
   function isDrawing(el) {
+    noteSize(el);
     const r = (el.ownerSVGElement || el).getBoundingClientRect();
     return r.width >= 160 && r.height >= 100;
   }
@@ -966,8 +987,8 @@
   // Background, borders and shadow of an element or its ::before/::after, added
   // to `writes`. Returns what's then behind its text. own: parses a color of it.
   function planBox(el, cs, bg, behind, own, writes, state, empty = () => !el.firstElementChild && !el.textContent.trim(), box = () => { const r = boxOf.call(el); return [r.width, r.height]; }) {
-    const small = () => { const [a, b] = box().sort((x, y) => x - y); return a >= 3 && a <= 10 && b <= 48; };
-    let eff = behind;
+    const small = () => { noteSize(el); const [a, b] = box().sort((x, y) => x - y); return a >= 3 && a <= 10 && b <= 48; };
+    let eff = behind, sites = null;
     if (behind.photo && !(bg?.a >= TRANSLUCENT)) return behind;
     if (badBlend(cs, behind)) {
       if (bg && empty()) return behind;
@@ -1006,11 +1027,14 @@
       if (w) writes.push(w); else eff = { ...eff, image: true };
     }
     if (cs.borderWidth !== '0px') for (const [prop, wProp, cProp] of BORDERS) {
-      const c = cs[wProp] !== '0px' && own(cs[cProp]);
+      let c = cs[wProp] !== '0px' && own(cs[cProp]);
+      if (c && state) c = inherited(el, prop, c);
       if (c && isChromatic({ ...c, a: 1 }) && picksOwn(el, prop, cs[cProp])) writes.push([prop, css(over({ ...tonePicked({ ...c, a: 1 }, eff.orig, eff.mapped), a: c.a }, eff.mapped), 1)]);
       else if (c) writes.push([prop, css(mapBorder(c, eff.orig, eff.mapped), 1)]);
+      if (c && state) (sites ||= {})[prop] = c;
     }
     if (cs.boxShadow !== 'none') writes.push(['box-shadow', mapShadow(cs.boxShadow, eff)]);
+    if (sites) siteBorders.set(el, sites);
     return eff;
   }
 
@@ -1082,7 +1106,13 @@
     }
 
     const isRoot = el === document.documentElement || el === document.body;
-    let bg = parse(cs.backgroundColor), behind = parent;
+    const csColor = cs.color;
+    const siteColor = held.has(el) ? siteVals.get(el).color : siteValue(el, 'color', csColor);
+    noteSite(el, 'color', siteColor, csColor);
+    // currentColor resolves to whatever color we gave an ancestor.
+    const own = (raw) => parse(raw === csColor ? siteColor : raw);
+    let bg = inherited(el, 'background-color', own(cs.backgroundColor)), behind = parent;
+    siteBg.set(el, bg);
     if (isRoot) {
       // Paint the one the site paints: coloring both would make <body> cover
       // z-index:-1 layers.
@@ -1091,11 +1121,6 @@
       bg = null;
       behind = { orig: base, mapped: P.bg };
     }
-    const csColor = cs.color;
-    const siteColor = held.has(el) ? siteVals.get(el).color : siteValue(el, 'color', csColor);
-    noteSite(el, 'color', siteColor, csColor);
-    // currentColor resolves to whatever color we gave an ancestor.
-    const own = (raw) => parse(raw === csColor ? siteColor : raw);
     let eff = planBox(el, cs, bg, behind, own, writes, (x) => stateful(el, 'bg', cs.backgroundColor, x));
     if (hasPhoto(el)) eff = { ...eff, image: true, photo: true };
     effBg.set(el, eff);
@@ -1115,7 +1140,7 @@
       if (pc.content === 'none' || pc.content === 'normal') continue;
       // A badge/tooltip with its own background: its text is judged against
       // that, not the element's.
-      const w = [], peff = planBox(el, pc, parse(pc.backgroundColor), eff, own, w, undefined, () => /^"\s*"$/.test(pc.content), () => boxSize(pc));
+      const w = [], peff = planBox(el, pc, own(pc.backgroundColor), eff, own, w, undefined, () => /^"\s*"$/.test(pc.content), () => boxSize(pc));
       // Such a picture is too big to repaint, so the icon is flipped as it is.
       // On the element: in Google Docs, a filter on ::before isn't drawn.
       if (pc.content.startsWith('url(') && cs.filter === 'none' && pc.filter === 'none' && flips(peff)
@@ -1141,7 +1166,8 @@
       const map = c && contrast(over(c, parent.orig), parent.orig) >= 3 ? mapFg : mapBorder;
       if (c) writes.push(['outline-color', css(map(c, parent.orig, parent.mapped), 1)]);
     }
-    const caret = parse(cs.caretColor);
+    // Inherited from an ancestor we gave one, it says nothing about this element.
+    const caret = parse(cs.caretColor === css(P.fg, 1) ? siteColor : cs.caretColor);
     if (caret) writes.push(['caret-color', css(P.fg, 1)]);
     planBars(el, cs, eff, writes, pseudo);
     if (writes.length || pseudo.length) out.push([el, writes, pseudo]);
@@ -1343,6 +1369,7 @@
       if (sr) {
         adopt(sr);
         watchRoot(sr);
+        if (root.nodeType === 1 && root === document.documentElement || !cssAt.has(sr)) cssAt.set(sr, cssNow(sr));
         collect(sr, els, seen);
       }
     }
@@ -1485,7 +1512,10 @@
     const out = [];
     if (!still) for (const el of els) if (shown.has(el)) delete shown.get(el)['background-color'];
     stateMode = still;
+    const before = still ? [] : singles.map((el) => [el, siteVals.get(el)?.color]);
     for (const el of els) plan(el, out);
+    // What's in a container that was redone by itself may inherit its text color.
+    for (const [el, was] of before) if (was && was !== siteVals.get(el)?.color && el.firstElementChild) schedule(el);
     undecided.clear();
     held.clear();
     stateMode = false;
@@ -1494,6 +1524,12 @@
       const s = shown.get(el) || {};
       for (const [p, v] of writes) if (p === 'color' || p === 'fill' || p === 'stroke' || p === 'background-color') s[p] = v;
       shown.set(el, s);
+      let g = null;
+      for (const [p, v] of writes) {
+        const site = p === 'background-color' ? siteBg.get(el) : p.startsWith('border-') && siteBorders.get(el)?.[p];
+        if (site) (g ||= {})[p] = [parse(v) || { ...site, a: 0 }, site];
+      }
+      if (g) given.set(el, g);
       if (modes[i] !== 'inline' && writeRules(el, writes, pseudo, modes[i] === 'room')) continue;
       writeRules(el, [], pseudo);
       const saved = writes.map(([p]) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
@@ -1501,6 +1537,7 @@
       saved.forEach((s) => s.push(el.style.getPropertyValue(s[0]))); // as the browser normalized it
       applied.set(el, saved);
     }
+    for (const el of els) passesOn(el);
     flushRules();
     if (full) ruleMax = Math.max(2000, ruleIds.size * 2);
     // Hovering doesn't change an editor's text, so don't rescan it for that.
@@ -1833,9 +1870,8 @@
   // screen, not necessarily <body>'s (Facebook paints a full-screen white
   // layer over a grey body). Only surfaces covering (nearly) the entire
   // viewport count: a video theater box or hero banner can cover most of it
-  // without being the page. Topmost such surface wins. Only called with all
-  // our overrides cleared.
-  function dominantBg() {
+  // without being the page. Topmost such surface wins.
+  function dominantBg(bgOf) {
     const w = innerWidth, h = innerHeight;
     if (!w || !h) return null;
     const votes = new Map();
@@ -1843,7 +1879,7 @@
       for (const el of document.elementsFromPoint(w * fx, h * fy)) {
         const r = el.getBoundingClientRect();
         if (r.width < w * 0.95 || r.height < h * 0.95) continue;
-        const c = parse(getComputedStyle(el).backgroundColor);
+        const c = bgOf(el);
         // Only (nearly) opaque surfaces: a modal's 60% black scrim covers the
         // whole screen too, but isn't the page.
         if (!c || c.a < 0.95) continue;
@@ -1857,16 +1893,99 @@
     return best && parse(best);
   }
 
-  function detectBase() {
-    const b = document.body && parse(getComputedStyle(document.body).backgroundColor);
+  // bgOf: reads an element's own background. As it is, that needs all our overrides cleared.
+  function findBase(bgOf = (el) => parse(getComputedStyle(el).backgroundColor)) {
+    const b = document.body && bgOf(document.body);
     const hs = getComputedStyle(document.documentElement);
-    const h = parse(hs.backgroundColor);
+    const h = bgOf(document.documentElement);
     // Nothing painted: the browser's canvas shows, which is dark on color-scheme: dark pages.
     const canvas = /dark/.test(hs.colorScheme) && !/light/.test(hs.colorScheme) ? hex('#121212') : hex('#ffffff');
-    seeThrough = window !== top && !b && !h;
-    base = dominantBg()
-      || (b && b.a > 0.5 ? over(b, h || canvas) : h && h.a > 0.5 ? h : canvas);
+    return [dominantBg(bgOf) || (b && b.a > 0.5 ? over(b, h || canvas) : h && h.a > 0.5 ? h : canvas), window !== top && !b && !h];
+  }
+  function detectBase() {
+    [base, seeThrough] = findBase();
     baseL = lstar(base);
+  }
+
+  // ---------- is another full pass needed? ----------
+  // Elements are themed as they arrive, so once a page has loaded, doing it all
+  // again mostly gives the same colors, and takes as long as everything before.
+  // These say if it could be different. When in doubt, it's done.
+
+  // The page's stylesheets, as far as we can tell them apart.
+  let unreadLoads = 0; // of files we can't read, which may have been listed before they were complete
+  const countRules = (rules) => { let n = rules.length; for (const r of rules) if (r instanceof CSSImportRule) { try { n += r.styleSheet ? countRules(r.styleSheet.cssRules) : 0.5; } catch {} } return n; };
+  const cssKey = (s) => { let n = -1; try { n = countRules(s.cssRules); } catch {} return `${n} ${s.disabled} ${s.media.mediaText}`; };
+  const cssNow = (root) => new Map([[null, unreadLoads], ...sheetsOf(root).map((s) => [s, cssKey(s)])]);
+  const cssAt = new WeakMap(); // document or shadow root -> its stylesheets, as they were when all in it was last themed
+  const sameCss = (root) => { const a = cssAt.get(root), b = cssNow(root); return !!a && a.size === b.size && [...b].every(([k, v]) => a.get(k) === v); };
+
+  // A small stylesheet that has just come (Wikipedia has them between its
+  // paragraphs): redoes what it applies to of what's themed already, so that it
+  // needs no full pass. Not if it does anything that reaches further than that.
+  const NO_COLOR = /^(-webkit-|-moz-)?(width|height|(min|max)-.*|margin.*|padding.*|display|float|clear|font.*|text-(align.*|indent|transform|overflow|wrap.*)|list-style.*|line-height|letter-spacing|white-space.*|word-.*|overflow-wrap|hyphens|vertical-align|position|top|right|bottom|left|inset.*|flex.*|grid.*|gap|row-gap|column.*|align-.*|justify-.*|place-.*|order|break-.*|page-break-.*|cursor|box-sizing|table-layout|border-(spacing|collapse)|border-.*radius|border-radius|user-select|pointer-events|direction)$/;
+  function absorb(sheet) {
+    const at = cssAt.get(document);
+    if (!at || !sheet) return;
+    const sels = new Set();
+    const read = (rules) => [...rules].every((r) => {
+      if (r instanceof CSSMediaRule || r instanceof CSSSupportsRule) return read(r.cssRules);
+      if (r instanceof CSSFontFaceRule) return true;
+      if (!(r instanceof CSSStyleRule) || r.cssRules.length || r.selectorText.includes('&')) return false;
+      if ([...r.style].some((p) => !NO_COLOR.test(p))) for (const sel of selectorsOf(r)) sels.add(sel);
+      return sels.size <= 200;
+    });
+    try { if (!read(sheet.cssRules)) return; } catch { return; }
+    const hit = new Set();
+    let count = 0;
+    try {
+      if (sels.size) for (const el of document.querySelectorAll([...sels].join(','))) if (shown.has(el)) hit.add(el);
+    } catch { return; } // a selector this browser can't look up
+    for (const el of outermost(hit)) if ((count += 1 + el.getElementsByTagName('*').length) > 500) return;
+    for (const el of hit) schedule(el);
+    at.set(sheet, cssKey(sheet));
+  }
+
+  // Colors that can turn out different although no stylesheet changed:
+  let mustFull = false;        // something was put off until the next full pass
+  const EDGES_MAX = 1000;
+  const edges = new Set();     // themed before something was added next to or in them (:last-child, :empty)
+  const measured = new Set();  // judged by their size, which can change while the page loads
+  const noteSize = (el) => { if (pageLoading && measured.size <= EDGES_MAX) measured.add(el); };
+
+  const look = (el) => `${el.getAttribute('data-owt')} ${applied.has(el) ? el.getAttribute('style') : ''}`;
+  function settled() {
+    // On shorter pages, looking takes about as long as doing it (measured up to 9,000).
+    if (document.getElementsByTagName('*').length < 10000) return false;
+    if (mustFull || !cssAt.has(document) || edges.size > EDGES_MAX || measured.size > EDGES_MAX || !sameCss(document)) return false;
+    const roots = [document];
+    for (const ref of shadowRefs) { const r = ref.deref(); if (r?.host.isConnected) { if (!sameCss(r)) return false; roots.push(r); } }
+    const [b, through] = findBase((el) => (siteBg.has(el) ? siteBg.get(el) : parse(getComputedStyle(el).backgroundColor)));
+    if (!same(b, base) || through !== seeThrough) return false;
+    // Scripts can also change rules in place. So look again at one element of each kind.
+    const kinds = new Map();
+    let all = 0;
+    for (const r of roots) for (const el of r.querySelectorAll('*')) {
+      all++;
+      if (!shown.has(el)) continue;
+      const p = up(el), k = `${el.localName} ${el.getAttribute('class')} ${look(el)} ${p?.localName} ${p?.getAttribute('class')}`;
+      if (!kinds.has(k)) kinds.set(k, el);
+    }
+    if (kinds.size > all / 3) return false; // hardly less work
+    const check = new Set([...kinds.values(), ...measured]), was = new Map([...check].map((el) => [el, look(el)]));
+    const trees = [], singles = [...check];
+    for (const el of edges) if (el.isConnected) (el.getElementsByTagName('*').length <= HOVER_SUBTREE_MAX ? trees : singles).push(el);
+    edges.clear(); measured.clear();
+    processRoots(outermost(new Set(trees)), { singles: [...new Set(singles)] });
+    // Those of a kind that did change are redone, unless that's much of the page.
+    const changed = [...was].filter(([el, before]) => el.isConnected && look(el) !== before);
+    if (!changed.length) return true;
+    const which = new Set(changed.map(([el, before]) => `${el.localName} ${el.getAttribute('class')} ${before}`)), redo = new Set(changed.map(([el]) => el));
+    for (const r of roots) for (const el of r.querySelectorAll('*')) if (which.has(`${el.localName} ${el.getAttribute('class')} ${look(el)}`)) redo.add(el);
+    let count = 0;
+    for (const el of outermost(redo)) if ((count += 1 + el.getElementsByTagName('*').length) > 500) return false;
+    for (const el of redo) schedule(el);
+    return true;
   }
 
   // A full pass once what was just done is on screen, unless another one, or
@@ -1890,8 +2009,11 @@
     drawn = was;
     clearTimeout(timer); timer = 0;
     pendingTrees = new Set(); pendingSingles = new Set(); pendingFull = false;
+    edges.clear(); measured.clear();
+    cssAt.set(document, cssNow(document));
     processRoots([document.documentElement], { full: true });
     lastFull = performance.now();
+    mustFull = false;
   }
   // The surfaces on screen that show the site's own background, for example
   // because its CSS has only just arrived.
@@ -1941,6 +2063,7 @@
   const waiting = new Set();
   function redoLater(el) {
     schedule(el, 'single');
+    mustFull = true;
     fullWhenQuiet(500);
     if (document.hidden) return; // no next frame there
     if (!waiting.size) requestAnimationFrame(() => {
@@ -2091,7 +2214,7 @@
     const now = performance.now();
     if (!quietTimer) quietBy = now + 2000;
     clearTimeout(quietTimer);
-    quietTimer = setTimeout(() => { quietTimer = 0; schedule(null, 'full'); }, Math.min(ms, Math.max(0, quietBy - now)));
+    quietTimer = setTimeout(() => { quietTimer = 0; if (off || printing) return; let ok = false; try { ok = settled(); } finally { if (!ok) schedule(null, 'full'); } }, Math.min(ms, Math.max(0, quietBy - now)));
   }
   // Until the full pass that follows `load`.
   let pageLoading = true;
@@ -2128,6 +2251,7 @@
       link.addEventListener('error', () => coming.delete(link), { once: true });
       link.addEventListener('load', () => {
         const done = look && !coming.delete(link); // by a frame
+        try { link.sheet.cssRules; } catch { unreadLoads++; }
         forgetRules();
         if (done) return cssChanged();
         if (!drawn) return fullSoon();
@@ -2147,12 +2271,14 @@
             cssChanged();
             continue;
           }
+          if (pageLoading && r.addedNodes.length) for (const n of [r.target, r.previousSibling?.nodeType === 1 ? r.previousSibling : r.previousSibling?.previousElementSibling, r.nextSibling?.nodeType === 1 ? r.nextSibling : r.nextSibling?.nextElementSibling]) if (n && effBg.has(n) && edges.size <= EDGES_MAX) edges.add(n);
           for (const n of r.addedNodes) {
             if (n.nodeType !== 1) {
               if (r.target.isContentEditable) schedule(r.target, 'single'); // new text in an editor
               continue;
             }
             if (n.localName === 'style') {
+              absorb(n.sheet);
               cssChanged();
             } else if (n.localName === 'link' && /\bstylesheet\b/i.test(n.rel)) {
               onSheetLoad(n);

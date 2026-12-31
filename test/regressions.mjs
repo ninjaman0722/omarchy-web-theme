@@ -25,6 +25,12 @@ const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
 const pages = {
+  // Over 10,000 elements. ?1 also changes colors after the page is themed, in ways that nothing announces.
+  huge: `<style>body{background:#fff;color:#111}.in{background:#eef}.a{background:#fff}.b{color:#111}li:last-child{background:#ffd}.up>i{color:inherit}</style><style id=late></style>
+    <ul id=ul><li>1<li id=li>2</ul><img src=/slowimg><div id=big></div><p class=a id=a>rule<p class=b id=b>rule<p class=c id=c>sheet<div class=up id=up style="color:#111"><i id=i>inherits</i></div>
+    <script>big.innerHTML='<div class=in><p><a href=#>link</a> <b>text</b></p></div>'.repeat(3000);
+    window.redone=0;addEventListener('load',()=>{new MutationObserver((r)=>{redone+=r.length}).observe(big,{subtree:true,attributes:true,attributeFilter:['data-owt']});
+      if(location.hash)setTimeout(()=>{const r=document.styleSheets[0].cssRules;r[2].style.background='#036';r[3].style.color='#c00';document.styleSheets[1].insertRule('.c{background:#036;color:#fff}');ul.append(document.createElement('li'))},100)})</script>`,
   shop: `<style>body{background:#fff;color:#111}.card{position:relative;width:300px;height:200px;margin:4px;float:left}.card>img{position:absolute;inset:0;width:300px;height:200px;object-fit:cover}.over{position:absolute;top:0;left:0;width:260px}.none>img{object-fit:contain}
     .tile{background:#fff;width:120px;height:90px;padding:6px;clear:both}.tile img{width:100px;height:80px;mix-blend-mode:multiply}</style>
     <div class=card id=card><img id=ph><div class=over><h3 id=head style="margin:0">Up to 50% off</h3><a id=scrim style="background:rgba(255,255,255,.3)">sale</a> <b id=btn style="display:inline-block;background:#fff;color:#111;padding:4px">Buy</b> <svg width=16 height=16><path id=ic fill="#111" d="M0 0h16v16z"/></svg></div></div>
@@ -223,6 +229,7 @@ const ICON = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><pa
 let captchas = 0, endless = 0; // MB sent
 const svgLog = []; let busy = 0, busiest = 0; // requests for icons
 const server = http.createServer((q, s) => {
+  if (q.url === '/slowimg') return setTimeout(() => s.end(), 1500);
   const p = q.url.slice(1), svg = p.endsWith('.svg');
   s.setHeader('content-type', svg ? 'image/svg+xml' : 'text/html');
   if (/^(icon|n\d+)\.svg/.test(p)) s.setHeader('access-control-allow-origin', '*');
@@ -1155,6 +1162,15 @@ await t('a theme that starts after the page has loaded is not still loading', 's
   await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('#big p', 'backgroundColor');
   const redone = await ev(`new Promise((ok) => { let n = 0; const o = new MutationObserver((r) => { n += r.length; }); o.observe(document.body, { attributes: true, attributeFilter: ['data-owt'] }); big.dataset.mode = 'x'; setTimeout(() => { o.disconnect(); ok(n); }, 1200); })`);
   return [off === 'rgb(255, 255, 255)' && on === 'rgb(46, 52, 64)' && soon === right && later === right && redone === 0, `${off} -> ${on}; ${soon}, later ${later}, should be ${right}; page itself redone ${redone} times`];
+});
+await t('a long page is not themed twice, unless its colors changed', 'huge', async () => {
+  await sleep(3500);
+  const redone = await ev('redone'), all = await ev(`document.getElementsByTagName('*').length`);
+  const look = () => ev(`['li','a','b','c','i','ul'].map((x) => { const s = getComputedStyle(document.getElementById(x)); return s.color + s.backgroundColor; }).join(' ') + getComputedStyle(big.querySelector('.in')).backgroundColor`);
+  const plain = await look();
+  await send('Page.navigate', { url: 'about:blank' }); await sleep(300); await send('Page.navigate', { url: base + 'huge#1' }); await sleep(6500);
+  const got = await look(); await ev(`dispatchEvent(new Event('beforeprint')); dispatchEvent(new Event('afterprint'))`); await sleep(500); const right = await look();
+  return [all > 10000 && redone < 1000 && got === right && got !== plain, `${redone} of ${all} redone; changed colors ${got === right ? 'right' : `${got} should be ${right}`}`];
 });
 await t('the keyboard shortcut turns the theme off and on for the site', 'text', async () => {
   const press = async () => { await worker(`(async () => { const [tab] = (await chrome.tabs.query({})).filter((t) => t.url?.startsWith('${base}')); chrome.commands.onCommand.dispatch('toggle-site', tab); })()`); await sleep(1500); return cs('body', 'backgroundColor'); };
