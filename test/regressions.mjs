@@ -25,7 +25,10 @@ const L = 'background:#fff;color:#111';
 const blackPng = `(()=>{const c=document.createElement('canvas');c.width=120;c.height=30;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(10,5,60,20);return c.toDataURL()})()`;
 
 const pages = {
-  // Over 10,000 elements. ?1 also changes colors after the page is themed, in ways that nothing announces.
+  carousel: `<style>body{background:#fff;color:#111}.car{width:300px;color:#121212}.car img{display:block;width:300px;height:200px;object-fit:cover}.pic{position:relative}.pic b{position:absolute;left:9px;top:9px;color:#fff}</style>
+    <div class=car id=car><div class=pic><img id=ph><b id=over>over it</b></div></div>
+    <script>const c=document.createElement('canvas');c.width=300;c.height=200;const x=c.getContext('2d');x.fillStyle='#345';x.fillRect(0,0,300,200);ph.src=c.toDataURL('image/jpeg')</script>`,
+  // Over 10,000 elements. #1 also changes colors after the page is themed, in ways that nothing announces.
   huge: `<style>body{background:#fff;color:#111}.in{background:#eef}.a{background:#fff}.b{color:#111}li:last-child{background:#ffd}.up>i{color:inherit}</style><style id=late></style>
     <ul id=ul><li>1<li id=li>2</ul><img src=/slowimg><div id=big></div><p class=a id=a>rule<p class=b id=b>rule<p class=c id=c>sheet<div class=up id=up style="color:#111"><i id=i>inherits</i></div>
     <script>big.innerHTML='<div class=in><p><a href=#>link</a> <b>text</b></p></div>'.repeat(3000);
@@ -1162,6 +1165,12 @@ await t('a theme that starts after the page has loaded is not still loading', 's
   await ev(`dispatchEvent(new Event('afterprint'))`); const right = await cs('#big p', 'backgroundColor');
   const redone = await ev(`new Promise((ok) => { let n = 0; const o = new MutationObserver((r) => { n += r.length; }); o.observe(document.body, { attributes: true, attributeFilter: ['data-owt'] }); big.dataset.mode = 'x'; setTimeout(() => { o.disconnect(); ok(n); }, 1200); })`);
   return [off === 'rgb(255, 255, 255)' && on === 'rgb(46, 52, 64)' && soon === right && later === right && redone === 0, `${off} -> ${on}; ${soon}, later ${later}, should be ${right}; page itself redone ${redone} times`];
+});
+await t('a caption that comes later under a photo gets the theme, text on the photo stays', 'carousel', async () => {
+  await sleep(1500); const alone = await cs('#car', 'color');
+  await ev(`car.append(Object.assign(document.createElement('p'), { id: 'cap', textContent: 'caption' })); 0`); await sleep(500);
+  const cap = await cs('#cap', 'color'), over = await cs('#over', 'color');
+  return [alone === 'rgb(18, 18, 18)' && cap === 'rgb(216, 222, 233)' && over === 'rgb(255, 255, 255)', `box ${alone}, caption ${cap}, on the photo ${over}`];
 });
 await t('a long page is not themed twice, unless its colors changed', 'huge', async () => {
   await sleep(3500);

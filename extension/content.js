@@ -900,6 +900,7 @@
   // recolored, so everything see-through on top of it keeps its colors as well.
   // Found through the box around both, which is no bigger than the picture.
   const photoIn = new WeakMap(); // box -> its picture
+  const fitsPhoto = (box, pic) => box.width <= pic.width + 8 && box.height <= pic.height + 8;
   function notePhoto(el) {
     const r = boxOf.call(el);
     if (r.width < 150 || r.height < 80) return null;
@@ -910,14 +911,15 @@
     let box = null;
     for (let p = up(el), i = 0; p && i < 12 && p !== document.body && p !== document.documentElement; p = up(p), i++) {
       const b = boxOf.call(p);
-      if (b.width > r.width + 8 || b.height > r.height + 8) break;
+      if (!fitsPhoto(b, r)) break;
       if (b.width && b.height) box = p;
     }
     if (!box?.textContent.trim() || photoIn.get(box) === el) return null;
     photoIn.set(box, el);
     return box;
   }
-  const hasPhoto = (el) => { const p = photoIn.get(el); return !!p?.isConnected && el.contains(p); };
+  // Asked each time: a caption that comes later makes the box bigger than its picture.
+  const hasPhoto = (el) => { const p = photoIn.get(el); return !!p?.isConnected && el.contains(p) && fitsPhoto(boxOf.call(el), boxOf.call(p)); };
   // One that gets its size or address later.
   let photosLoaded = new Set();
   function onPhotoLoad({ target: el }) {
@@ -1122,7 +1124,7 @@
       behind = { orig: base, mapped: P.bg };
     }
     let eff = planBox(el, cs, bg, behind, own, writes, (x) => stateful(el, 'bg', cs.backgroundColor, x));
-    if (hasPhoto(el)) eff = { ...eff, image: true, photo: true };
+    if (hasPhoto(el)) eff = { ...eff, image: true, photo: el };
     effBg.set(el, eff);
 
     const pseudo = [];
@@ -1495,6 +1497,7 @@
         els.push(s);
       }
     }
+    if (!full) for (const [el] of jobs) { const box = el.isConnected && parentEff(el).photo; if (box && !hasPhoto(box)) schedule(box); }
     const fresh = full ? 1 : els.filter((el) => !shown.has(el)).length / (els.length || 1);
     const resume = pauseTransitions(els);
     els.forEach(still ? hold : clear);
