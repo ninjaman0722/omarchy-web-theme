@@ -175,7 +175,31 @@ rmdir "$G"; remove; ok "someone else's program there is kept" '[ ! -e "$H/$J" ] 
 fresh; mkdir -p "$H/$M"; echo '{"name":"x"}' > "$H/$J"; add; ok "a file there that isn't ours is left alone" '[ "$(cat "$H/$J")" = "{\"name\":\"x\"}" ] && [ -n "$e" ]'
 rmdir "$G"; remove; ok "also on removal" '[ -e "$H/$J" ]'
 fresh; mkdir -p "$H/$M"; chmod 777 "$H/$M"; add; ok "a folder others can write to is left alone" '[ ! -e "$H/$J" ] && [ -n "$e" ]'
-rm "$T/bin/firefox" "$T/bin/zen-browser"; fresh; add; ok "without Firefox, no folder is made" '[ ! -e "$H/.mozilla" ]'
+# The browsers built on Firefox, and Ladybird, each as the only one of its kind.
+rm "$T/bin/firefox" "$T/bin/zen-browser"
+only() { # command, desktop entry, label, where its profile keeps the add-on
+  cmd=$1 label=$3
+  printf '#!/bin/sh\necho "%s $*" > "%s"\n' "$1" "$T/opened" > "$T/bin/$1"; chmod +x "$T/bin/$1"
+  fresh; day 1; isdefault "$2"; add
+  ok "$3: told where the program is, one card" '[ -e "$H/$J" ] && cards 1 && grep -Fq "Web Theme in $label $label needs one add-on" "$NOTES"'
+  rm -f "$T/opened"; PATH="$T/bin:$T/tools" sh "$script" "$1" "$E" "$C"
+  ok "$3: clicking it opens the page" 'grep -Fxq "$cmd https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/" "$T/opened"'
+  : > "$NOTES"; mkdir -p "$H/$4/extensions"; : > "$H/$4/extensions/web-theme@ninjaman0722.xpi"; day 2; add; ok "$3: quiet once it's there" '[ ! -s "$NOTES" ]'
+  rmdir "$G"; remove; ok "$3: removed again" '[ ! -e "$H/$J" ]'; rm "$T/bin/$1"
+}
+only librewolf librewolf.desktop LibreWolf config/librewolf/librewolf/a.default-release
+only floorp floorp.desktop Floorp config/floorp/a.default-default
+only waterfox waterfox.desktop Waterfox .waterfox/a.default-release
+only firefox-developer-edition firefox-developer-edition.desktop 'Firefox Developer Edition' config/mozilla/firefox/a.dev-edition-default
+only firefox-esr firefox-esr.desktop 'Firefox ESR' config/mozilla/firefox/a.default-esr
+printf '#!/bin/sh\necho "ladybird $*" > "%s"\n' "$T/opened" > "$T/bin/ladybird"; chmod +x "$T/bin/ladybird"
+fresh; day 1; isdefault org.ladybird.Ladybird.desktop; add; ok "Ladybird: told where the program is, one card" '[ -e "$H/$J" ] && cards 1'
+PATH="$T/bin:$T/tools" sh "$script" ladybird "$E" "$C"; ok "Ladybird: clicking it shows the steps and opens the page" 'grep -q about:extensions "$NOTES" && grep -Fq "ladybird https://addons" "$T/opened"'
+L=$H/.local/share/Ladybird/Profiles/default/Extensions; mkdir -p "$L"; : > "$NOTES"
+echo '{"extensionsV2":[{"id":"web-theme@ninjaman0722","removed":true}]}' > "$L/InstalledExtensions.json"; day 2; add; ok "Ladybird: an add-on that was removed doesn't count" 'cards 1'
+echo '{"extensionsV2":[{"id":"web-theme@ninjaman0722","removed":false}]}' > "$L/InstalledExtensions.json"; day 3; : > "$NOTES"; add; ok "Ladybird: quiet once it's there" '[ ! -s "$NOTES" ]'
+PATH="$T/bin:$T/tools" sh "$script" nonsense "$E" "$C" 2>/dev/null; ok "an unknown mode is refused" '[ $? != 0 ]'
+rm "$T/bin/ladybird"; fresh; add; ok "without Firefox, no folder is made" '[ ! -e "$H/.mozilla" ]'
 mkdir -p "$H/.local/state/omarchy/current/theme"; P=$H/.local/state/omarchy/current/theme/colors.toml; cp "$here/test/nord.toml" "$P"
 printf '\001\000\000\0000' | sh "$here/firefox-host.sh" > "$H/answer"
 ok "the program answers with the theme, and its length" '[ "$(tail -c +5 "$H/answer" | jq -j .; echo .)" = "$(cat "$P"; echo .)" ] && [ $(od -An -tu4 -N4 "$H/answer") = $(($(wc -c < "$H/answer") - 4)) ]'

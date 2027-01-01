@@ -3,7 +3,7 @@
 # takes it out again once the plugin is removed or turned off. Run by Service.qml.
 # Usage: browser-flags.sh add    <extension dir> <config dir>
 #        browser-flags.sh remove <extension dir> <config dir> <plugin dir>
-#        browser-flags.sh chrome|chrome-switch|edge|firefox|zen <extension dir> <config dir>
+#        browser-flags.sh chrome|chrome-switch|edge|<one of $geckos> <extension dir> <config dir>
 #
 # These browsers start with the flags in a file in ~/.config, and Omarchy loads
 # its own extensions through the --load-extension= line there. Our folder is
@@ -23,10 +23,11 @@
 #   browser. Neither lets other programs open its extensions page. If the
 #   browser's own settings show it still isn't working on a later day, the
 #   notification comes back, up to three in all.
-# - Firefox and Zen only take add-ons from Mozilla's store. For those, add tells
-#   them where firefox-host.sh is, which hands the add-on the theme, in
-#   ~/.mozilla/native-messaging-hosts (remove takes it out again). If one of them
-#   is the default browser, a notification opens the add-on's page.
+# - Firefox, the browsers built on it, and Ladybird take the add-on from Mozilla's
+#   store. For those, add tells them where firefox-host.sh is, which hands the
+#   add-on the theme, in ~/.mozilla/native-messaging-hosts (remove takes it out
+#   again). If one of them is the default browser, a notification opens the
+#   add-on's page. Ladybird has no install button there, so it also shows how.
 # - A file that isn't what we expect is left alone, with a warning.
 set -u
 umask 022
@@ -45,14 +46,21 @@ about() { # name: sets the flags file, command, label and desktop entry
 flag='--load-extension='
 addon=web-theme@ninjaman0722 host=ninjaman0722.web_theme
 page=https://addons.mozilla.org/firefox/addon/web-theme-for-omarchy/
-hosts=$HOME/.mozilla/native-messaging-hosts # Zen looks there too
-gecko() { # name: sets the command, label and desktop entry
+hosts=$HOME/.mozilla/native-messaging-hosts # all of these look there
+geckos='firefox zen librewolf floorp waterfox firefox-developer-edition firefox-esr ladybird'
+gecko() { # name: sets the command, label, desktop entry and profile folder
+  cmd=$1 desktop=$1.desktop dir=$1
   case $1 in
-    firefox) cmd=firefox label=Firefox ;;
-    zen) cmd=zen-browser label=Zen ;;
+    firefox) label=Firefox ;;
+    zen) label=Zen cmd=zen-browser ;;
+    librewolf) label=LibreWolf ;;
+    floorp) label=Floorp ;;
+    waterfox) label=Waterfox ;;
+    firefox-developer-edition) label='Firefox Developer Edition' dir=firefox ;;
+    firefox-esr) label='Firefox ESR' dir=firefox ;;
+    ladybird) label=Ladybird desktop=org.ladybird.Ladybird.desktop ;;
     *) return 1 ;;
   esac
-  desktop=$1.desktop
 }
 
 warn() { echo "browser-flags: $*" >&2; }
@@ -150,11 +158,16 @@ remove_host() {
   ! our_host "$hosts/$host.json" || rm -f -- "$hosts/$host.json"
   for d in "$hosts" "$HOME/.mozilla"; do ! noted "made $d" || rmdir -- "$d" 2>/dev/null; done # only if empty
 }
-# Whether a profile of Firefox or Zen has the add-on. Prints on or missing.
-gecko_state() { # name
-  for p in "$HOME"/.mozilla/"$1"/*/ "$conf"/mozilla/"$1"/*/ "$HOME/.$1"/*/ "$conf/$1"/*/; do
+# Whether a profile of the browser last passed to gecko has the add-on. Prints on or missing.
+gecko_state() {
+  for p in "$HOME"/.mozilla/"$dir"/*/ "$conf"/mozilla/"$dir"/*/ "$HOME/.$dir"/*/ "$conf/$dir"/*/ "$conf/$dir/$dir"/*/; do
     if [ -e "${p}extensions/$addon.xpi" ]; then echo on; return; fi
   done
+  if [ "$cmd" = ladybird ]; then
+    for p in "${XDG_DATA_HOME:-$HOME/.local/share}"/Ladybird/Profiles/*/Extensions/InstalledExtensions.json; do
+      if jq -e --arg id "$addon" 'any(.extensionsV2[]; .id == $id and (.removed | not))' "$p" >/dev/null 2>&1; then echo on; return; fi
+    done
+  fi
   echo missing
 }
 
@@ -182,13 +195,13 @@ add() {
     note "$n"
     if [ $r -eq 0 ] && command -v "$cmd" >/dev/null; then restart="$restart${restart:+, }$label"; fi
   done
-  # Firefox and Zen. The add-on asks for the theme, nothing has to be restarted.
-  for n in firefox zen; do
+  # Firefox and the like. The add-on asks for the theme, nothing has to be restarted.
+  for n in $geckos; do
     gecko "$n"
     command -v "$cmd" >/dev/null || continue
     add_host || break
     [ "$default" != "$desktop" ] || { only=$label; restart=; }
-    if [ "$(gecko_state "$n")" = on ]; then
+    if [ "$(gecko_state)" = on ]; then
       noted "$n loaded" || note "$n loaded"
     # Not if it was there before: then the user removed it.
     elif [ "$default" = "$desktop" ] && ! noted "$n loaded"; then
@@ -264,7 +277,9 @@ edge() {
 }
 
 gecko_page() { # name
-  gecko "$1" || exit 1
+  gecko "$1" || die "unknown mode: $1"
+  [ "$1" != ladybird ] || notify "Web Theme, now in Ladybird:" "1. Click \"Download file\" on this page
+2. about:extensions, install that file" --sticky
   exec "$cmd" "$page"
 }
 
@@ -303,9 +318,8 @@ main() {
     chrome) chrome ;;
     chrome-switch) chrome_switch ;;
     edge) edge ;;
-    firefox|zen) gecko_page "$1" ;;
     remove) [ -n "$plugin" ] || die "no plugin folder given"; remove ;;
-    *) die "unknown mode: $1" ;;
+    *) gecko_page "$1" ;;
   esac
 }
 main "$@"; exit
