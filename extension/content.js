@@ -1909,6 +1909,11 @@
     [base, seeThrough] = findBase();
     baseL = lstar(base);
   }
+  // The same, from what's themed already.
+  function baseIsRight() {
+    const [b, through] = findBase((el) => (siteBg.has(el) ? siteBg.get(el) : parse(getComputedStyle(el).backgroundColor)));
+    return same(b, base) && through === seeThrough;
+  }
 
   // ---------- is another full pass needed? ----------
   // Elements are themed as they arrive, so once a page has loaded, doing it all
@@ -1963,8 +1968,7 @@
     if (mustFull || !cssAt.has(document) || edges.size > EDGES_MAX || measured.size > EDGES_MAX || !sameCss(document)) return false;
     const roots = [document];
     for (const ref of shadowRefs) { const r = ref.deref(); if (r?.host.isConnected) { if (!sameCss(r)) return false; roots.push(r); } }
-    const [b, through] = findBase((el) => (siteBg.has(el) ? siteBg.get(el) : parse(getComputedStyle(el).backgroundColor)));
-    if (!same(b, base) || through !== seeThrough) return false;
+    if (!baseIsRight()) return false;
     // Scripts can also change rules in place. So look again at one element of each kind.
     const kinds = new Map();
     let all = 0;
@@ -2427,6 +2431,14 @@
     detectBase();
     if (chrome.dom || !fullIfSeen()) fullPass(); // a saved page can be there before the palette
     watchStates();
+    // That early, the page's own surface may not fill the screen yet, and what's
+    // behind it is taken for the page. Checked once the page turns out to be long:
+    // there's still little to redo then, and shorter ones get a second pass anyway.
+    const checkBase = () => {
+      if (off || printing || document.readyState !== 'loading') return;
+      if (document.getElementsByTagName('*').length < 3000) requestAnimationFrame(checkBase); else if (!baseIsRight()) fullPass();
+    };
+    requestAnimationFrame(checkBase);
     // Late stylesheets can change colors, also after DOMContentLoaded. `load` can take long.
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (!fullIfSeen()) fullWhenQuiet(1000); }, { once: true });
     if (document.readyState === 'complete') pageLoading = false;

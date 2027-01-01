@@ -279,6 +279,13 @@ const server = http.createServer((q, s) => {
     setTimeout(() => s.end('<i>end</i>'), 1500);
     return;
   }
+  if (p === 'streamed') { // its white part doesn't fill the screen yet at the first pass
+    s.write(`<!doctype html><script>N=0;new MutationObserver(r=>{N+=r.length}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-owt']});addEventListener('load',()=>{early=N;N=0})</script><style>body{margin:0;background:#dde3ea;color:#111}#main{background:#fff}</style><body><div id=main><p id=one>x</p>`);
+    setTimeout(() => s.write('<p>x</p>'.repeat(60)), 200);
+    setTimeout(() => s.write('<p>x <b>y</b></p>'.repeat(6000)), 500);
+    setTimeout(() => s.end('<i>end</i>'), 1000);
+    return;
+  }
   if (p === 'slow.css') { s.setHeader('content-type', 'text/css'); setTimeout(() => s.end('body{background:#fff;color:#111}.k{background:#f6f8fa}'), 250); return; }
   if (p === 'csp') s.setHeader('content-security-policy', "img-src 'self'");
   s.end(svg ? ICON : (pages[p] || '').replaceAll('${PORT}', server.address().port));
@@ -1180,6 +1187,13 @@ await t('a long page is not themed twice, unless its colors changed', 'huge', as
   await send('Page.navigate', { url: 'about:blank' }); await sleep(300); await send('Page.navigate', { url: base + 'huge#1' }); await sleep(6500);
   const got = await look(); await ev(`dispatchEvent(new Event('beforeprint')); dispatchEvent(new Event('afterprint'))`); await sleep(500); const right = await look();
   return [all > 10000 && redone < 1000 && got === right && got !== plain, `${redone} of ${all} redone; changed colors ${got === right ? 'right' : `${got} should be ${right}`}`];
+});
+await t('a long page whose own background only fills the screen later is not themed twice', 'streamed', async () => {
+  await sleep(3500);
+  const late = await ev('N'), all = await ev(`document.getElementsByTagName('*').length`), main = await cs('#main', 'backgroundColor');
+  await ev(`dispatchEvent(new Event('beforeprint')); dispatchEvent(new Event('afterprint'))`); await sleep(500);
+  const right = await cs('#main', 'backgroundColor');
+  return [all > 10000 && late < 1000 && main === right && main !== 'rgb(255, 255, 255)', `${late} changes after load on ${all} elements; ${main}, should be ${right}`];
 });
 await t('the keyboard shortcut turns the theme off and on for the site', 'text', async () => {
   const press = async () => { await worker(`(async () => { const [tab] = (await chrome.tabs.query({})).filter((t) => t.url?.startsWith('${base}')); chrome.commands.onCommand.dispatch('toggle-site', tab); })()`); await sleep(1500); return cs('body', 'backgroundColor'); };
