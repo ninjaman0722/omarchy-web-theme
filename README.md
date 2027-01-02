@@ -11,15 +11,19 @@ It has two parts:
 
 ## Supported browsers
 
-| Browser | Setup after installing the plugin |
-|---|---|
-| Chromium (ungoogled-chromium too), Brave, Brave Origin, Vivaldi, Helium | None, just restart the browser |
-| Microsoft Edge | [Turn on Developer mode](#microsoft-edge-one-switch) |
-| Firefox, Firefox Developer Edition, Firefox ESR, Zen, LibreWolf, Floorp, Waterfox | [Get the add-on](#firefox-zen-librewolf-floorp-and-waterfox-one-add-on) from Mozilla's store |
-| Ladybird (early support) | [Install the add-on from a file](#ladybird-the-same-add-on-from-a-file), and again for each new version |
-| Google Chrome, Opera | [Load the extension by hand](#google-chrome-a-few-extra-steps), once |
+From fully automatic to not planned:
 
-Not set up by the plugin: Glide, Vivaldi Snapshot and Cromite. If you use one of those, or another browser that isn't listed, [open an issue](https://github.com/ninjaman0722/omarchy-web-theme/issues/new).
+| Support | Browsers | What you do after installing the plugin |
+|---|---|---|
+| **Automatic** | Chromium (ungoogled-chromium too), Brave, Brave Origin, Vivaldi, Helium | Restart the browser |
+| **One extra step** | Firefox, Firefox Developer Edition, Firefox ESR, Zen, LibreWolf, Floorp, Waterfox | [Get the add-on](#firefox-zen-librewolf-floorp-and-waterfox-one-add-on) from Mozilla's store |
+| **One extra step** | Microsoft Edge | [Turn on Developer mode](#microsoft-edge-one-switch), then restart it |
+| **By hand** | Google Chrome, Opera | [Load the extension yourself](#google-chrome-a-few-extra-steps), once |
+| **Early** | Ladybird | [Install the add-on from a file](#ladybird-the-same-add-on-from-a-file), again for each new version |
+| **Not planned, unless people ask** | Glide, Vivaldi Snapshot, Cromite | Not set up by the plugin |
+| **Not planned, unless people ask** | Mullvad Browser, FireDragon, IceCat, Yandex Browser | Not tested |
+
+Want one from the last two rows, or one that isn't listed? [Open an issue](https://github.com/ninjaman0722/omarchy-web-theme/issues/new).
 
 ## Install
 
