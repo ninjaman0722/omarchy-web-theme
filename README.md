@@ -19,9 +19,11 @@ From fully automatic to not planned:
 | **One extra step** | Firefox, Firefox Developer Edition, Firefox ESR, Zen, LibreWolf, Floorp, Waterfox | [Get the add-on](#firefox-zen-librewolf-floorp-and-waterfox-one-add-on) from Mozilla's store |
 | **One extra step** | Microsoft Edge | [Turn on Developer mode](#microsoft-edge-one-switch), then restart it |
 | **By hand** | Google Chrome, Opera | [Load the extension yourself](#google-chrome-a-few-extra-steps), once |
-| **Early** | Ladybird | [Install the add-on from a file](#ladybird-the-same-add-on-from-a-file), again for each new version |
+| **By hand** | Ladybird\* | [Install the add-on from a file](#ladybird-the-same-add-on-from-a-file), again for each new version |
 | **Not planned, unless people ask** | Glide, Vivaldi Snapshot, Cromite | Not set up by the plugin |
 | **Not planned, unless people ask** | Mullvad Browser, FireDragon, IceCat, Yandex Browser | Not tested |
+
+\* Ladybird itself is in alpha, and its add-on support is brand new. Web Theme works there today, but a Ladybird update could easily break it.
 
 Want one from the last two rows, or one that isn't listed? [Open an issue](https://github.com/ninjaman0722/omarchy-web-theme/issues/new).
 
