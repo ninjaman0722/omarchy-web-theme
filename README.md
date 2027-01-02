@@ -9,6 +9,18 @@ It has two parts:
 - **A browser extension** (`extension/`) for Chromium, Brave, Vivaldi, Helium and Microsoft Edge. Google Chrome also works, with a few extra steps, and so do Firefox, Zen, LibreWolf, Floorp, Waterfox and Ladybird, with an add-on from Mozilla's store. It reads each element's colors, works out what each color is for (page background, card, strong or faint text, accent, border) and swaps it for the matching color in your theme. Sites stay readable and keep their structure: cards, outlines and hover states still show.
 - **An Omarchy shell service** (`Service.qml` and its two scripts) that adds the extension to your browsers. It copies the extension to `~/.local/share/omarchy-web-theme/extension` and links its `colors.toml` to your current theme's palette. Browser extensions can only read files in their own folder, so this link is what lets them see your theme, and theme switches come through it with nothing to copy. Firefox doesn't allow such a link, so there a small script (`firefox-host.sh`) hands the add-on your theme.
 
+## Supported browsers
+
+| Browser | Setup after installing the plugin |
+|---|---|
+| Chromium (ungoogled-chromium too), Brave, Brave Origin, Vivaldi, Helium | None, just restart the browser |
+| Microsoft Edge | [Turn on Developer mode](#microsoft-edge-one-switch) |
+| Firefox, Firefox Developer Edition, Firefox ESR, Zen, LibreWolf, Floorp, Waterfox | [Get the add-on](#firefox-zen-librewolf-floorp-and-waterfox-one-add-on) from Mozilla's store |
+| Ladybird (early support) | [Install the add-on from a file](#ladybird-the-same-add-on-from-a-file), and again for each new version |
+| Google Chrome, Opera | [Load the extension by hand](#google-chrome-a-few-extra-steps), once |
+
+Not set up by the plugin: Glide, Vivaldi Snapshot and Cromite. If you use one of those, or another browser that isn't listed, [open an issue](https://github.com/ninjaman0722/omarchy-web-theme/issues/new).
+
 ## Install
 
 ```bash
@@ -27,7 +39,7 @@ Install the plugin as above, then get [Web Theme for Omarchy](https://addons.moz
 
 Private windows are left alone unless you allow the add-on there: `about:addons`, **Web Theme for Omarchy**, **Run in Private Windows**.
 
-Firefox Developer Edition and Firefox ESR work the same way. What this page says about Firefox and Zen goes for all of these. Other browsers built on Firefox aren't tested.
+Firefox Developer Edition and Firefox ESR work the same way. What this page says about Firefox and Zen goes for all of these. Other browsers built on Firefox aren't supported yet.
 
 ### Ladybird: the same add-on, from a file
 
@@ -111,6 +123,7 @@ If the theme is gone after you reinstalled a browser or ran `omarchy refresh chr
 
 ## Known limits
 
+- In Opera, the filled part of some progress and poll bars is too faint.
 - Some icons and logos keep their colors: ones with several colors, ones the browser won't let the extension read, and ones from other servers unless you turn that on (see [Use](#use)). Very icon-heavy pages can reach a limit, after which the rest keep theirs. In Helium, so do larger logos and shared icon files: its fingerprinting protection makes the recolored copies too big.
 - If a script changes colors without touching the page's elements, the new color can show untouched, or not at all, until you move the mouse over it.
 - When hovering or changing one element recolors another, that can be missed if the site loads its CSS from another domain, or if the two sit next to each other.
